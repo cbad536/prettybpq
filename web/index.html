@@ -23,13 +23,13 @@
     <span class="brand">prettybpq <b id="station"></b></span>
     <nav class="tabs">
       <button class="tab active" data-tab="chat">Chat</button>
-      <button class="tab" disabled title="Coming soon">Terminal</button>
+      <button class="tab" data-tab="term">Terminal</button>
       <button class="tab" disabled title="Coming soon">BBS</button>
     </nav>
     <button id="logout" class="link">Log out</button>
   </header>
 
-  <main id="chat" class="chat">
+  <main id="chat" class="chat view">
     <div class="chat-main">
       <div class="chat-bar">
         <span id="chat-state" class="pill">Not in chat</span>
@@ -45,6 +45,32 @@
       <h2>Stations <span id="user-count"></span></h2>
       <ul id="users"></ul>
     </aside>
+  </main>
+
+  <main id="term" class="term view" hidden>
+    <div class="chat-bar">
+      <span id="term-state" class="pill">Disconnected</span>
+      <span id="term-where" class="where"></span>
+      <button id="term-connect">Connect</button>
+    </div>
+    <div class="quick" id="quick">
+      <button class="chip" data-cmd="PORTS">Ports</button>
+      <button class="chip" data-cmd="NODES">Nodes</button>
+      <button class="chip" data-cmd="ROUTES">Routes</button>
+      <button class="chip" data-cmd="LINKS">Links</button>
+      <button class="chip" data-cmd="USERS">Users</button>
+      <button class="chip" data-fill="MHEARD " title="Type the port number, then Enter">MHeard…</button>
+      <button class="chip" data-cmd="INFO">Info</button>
+      <button class="chip" data-cmd="BBS">BBS</button>
+      <button class="chip" data-cmd="?">?</button>
+    </div>
+    <pre id="screen" class="screen" aria-live="polite"></pre>
+    <form id="term-say" class="say">
+      <input id="term-text" autocomplete="off" spellcheck="false" maxlength="250"
+             placeholder="Connect to use the node" disabled>
+      <button id="term-send" disabled>Send</button>
+    </form>
+    <p class="guard-note">Commands that would change the node's settings are blocked here.</p>
   </main>
 </div>
 

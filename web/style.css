@@ -94,3 +94,24 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .users { border-left: 0; border-top: 1px solid var(--line); max-height: 30vh; }
   .brand { display: none; }
 }
+
+/* terminal */
+.term { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.term .chat-bar { justify-content: flex-start; }
+.term .chat-bar button { margin-left: auto; }
+.where { color: var(--muted); font-size: .88rem; }
+.quick { display: flex; flex-wrap: wrap; gap: .35rem; padding: .5rem 16px;
+         border-bottom: 1px solid var(--line); }
+.chip { background: var(--bg); color: var(--text); border: 1px solid var(--line);
+        padding: .2rem .65rem; border-radius: 999px; font-size: .85rem; }
+.screen {
+  flex: 1; min-height: 0; overflow: auto; margin: 0; padding: .6rem 16px;
+  font: 13.5px/1.3 ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel);
+}
+.screen .in { color: var(--accent); font-weight: 600; }
+.screen .blocked { color: var(--bad); }
+.screen .note { color: var(--muted); font-style: italic; }
+.term .say input { font-family: ui-monospace, Menlo, Consolas, monospace; }
+.guard-note { margin: 0; padding: 0 16px .5rem; color: var(--muted); font-size: .78rem;
+              background: var(--panel); }

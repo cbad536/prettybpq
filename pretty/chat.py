@@ -4,13 +4,12 @@ Uses only ordinary chat commands. Commands that would change what BPQ stores abo
 (/N name, /Q QTH) are refused here, because pretty's chat window never changes BPQ settings.
 """
 import asyncio
-import itertools
 import logging
 import re
 import time
-from collections import deque
 
 from .config import Config
+from .events import EventHub
 from .telnet import BPQTelnet, TelnetError
 
 log = logging.getLogger(__name__)
@@ -38,9 +37,7 @@ class ChatService:
         self.state = "left"               # left | joining | joined | reconnecting
         self.want_joined = False
         self.users: list[dict] = []
-        self.events: deque[dict] = deque(maxlen=500)
-        self._ids = itertools.count(1)
-        self._subs: set[asyncio.Queue] = set()
+        self.hub = EventHub()
         self._task: asyncio.Task | None = None
         self._tn: BPQTelnet | None = None
         self._last_send = 0.0
@@ -50,29 +47,12 @@ class ChatService:
         self._users_soon: asyncio.TimerHandle | None = None
 
     # ---- events to browsers -------------------------------------------------------------
-    def subscribe(self) -> asyncio.Queue:
-        q = asyncio.Queue(maxsize=1000)
-        self._subs.add(q)
-        return q
-
-    def unsubscribe(self, q: asyncio.Queue) -> None:
-        self._subs.discard(q)
-
-    def _publish(self, event: dict) -> None:
-        for q in list(self._subs):
-            try:
-                q.put_nowait(event)
-            except asyncio.QueueFull:
-                self._subs.discard(q)     # a stuck browser; it will reconnect
-
     def _event(self, kind: str, **data) -> None:
-        ev = {"id": next(self._ids), "t": time.time(), "kind": kind, **data}
-        self.events.append(ev)
-        self._publish(ev)
+        self.hub.event(kind, **data)
 
     def _set_state(self, state: str, detail: str = "") -> None:
         self.state = state
-        self._publish({"kind": "state", "state": state, "detail": detail})
+        self.hub.publish({"kind": "state", "state": state, "detail": detail})
 
     def snapshot(self) -> dict:
         return {"state": self.state, "users": self.users, "mycall": self.mycall}
@@ -188,7 +168,7 @@ class ChatService:
             if len(self._users_block) >= self._users_expected or not m:
                 self.users = self._users_block
                 self._users_block = None
-                self._publish({"kind": "users", "users": self.users})
+                self.hub.publish({"kind": "users", "users": self.users})
             if m:
                 return False
         if not line.strip() or line.strip() == "Chat Keepalive":

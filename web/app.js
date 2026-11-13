@@ -14,6 +14,7 @@ async function api(path, body) {
 // ---- login ------------------------------------------------------------------------------
 function showLogin() {
   if (source) { source.close(); source = null; }
+  if (termSource) { termSource.close(); termSource = null; }
   $("app").hidden = true; $("login").hidden = false; $("pw").focus();
 }
 $("login-form").addEventListener("submit", async (e) => {
@@ -21,7 +22,7 @@ $("login-form").addEventListener("submit", async (e) => {
   $("login-error").hidden = true;
   const { status } = await api("/api/login", { password: $("pw").value });
   $("pw").value = "";
-  if (status === 200) start();
+  if (status === 200) start().then(restoreTab);
   else { $("login-error").textContent = "Wrong password."; $("login-error").hidden = false; }
 });
 $("logout").addEventListener("click", async () => { await api("/api/logout", {}); showLogin(); });
@@ -123,8 +124,11 @@ function connect() {
     else addEvent(ev);
   };
   source.onerror = async () => {
-    // EventSource retries by itself; check we're still logged in.
-    try { await api("/api/me"); } catch { /* showLogin already ran */ }
+    // EventSource retries by itself; check we're still logged in and the page is current.
+    try {
+      const { data } = await api("/api/me");
+      if (uiVersion && data.ui !== uiVersion) location.reload();
+    } catch { /* showLogin already ran */ }
   };
 }
 
@@ -143,15 +147,129 @@ $("say").addEventListener("submit", async (e) => {
   if (data.error) addEvent({ kind: "system", t: Date.now() / 1000, text: data.error });
 });
 
+// ---- tabs -------------------------------------------------------------------------------
+for (const tab of document.querySelectorAll(".tab[data-tab]")) {
+  tab.addEventListener("click", () => showTab(tab.dataset.tab));
+}
+function showTab(name) {
+  for (const t of document.querySelectorAll(".tab[data-tab]"))
+    t.classList.toggle("active", t.dataset.tab === name);
+  for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== name;
+  try { localStorage.setItem("pretty.tab", name); } catch {}
+  if (name === "term") { screen.scrollTop = screen.scrollHeight; $("term-text").focus(); }
+  else { log.scrollTop = log.scrollHeight; trimLog(); }
+}
+
+// ---- terminal ---------------------------------------------------------------------------
+let termSource = null, termState = "disconnected", screenAtBottom = true;
+const screen = $("screen");
+const MAX_SCREEN_LINES = 2000;
+screen.addEventListener("scroll", () => {
+  screenAtBottom = screen.scrollHeight - screen.scrollTop - screen.clientHeight < 40;
+});
+
+const TERM_TEXT = { disconnected: "Disconnected", connecting: "Connecting…",
+                    connected: "Connected" };
+function setTermState(ev) {
+  termState = ev.state;
+  const pill = $("term-state");
+  pill.textContent = TERM_TEXT[ev.state] || ev.state;
+  pill.className = "pill" + (ev.state === "connected" ? " joined"
+                          : ev.state === "connecting" ? " busy" : "");
+  const on = ev.state === "connected";
+  $("term-where").textContent = !on ? "" : ev.at_node
+    ? `at node ${ev.nodecall || ""} · settings commands blocked`
+    : `connected to ${ev.where} · commands go to ${ev.where}`;
+  $("term-connect").textContent = ev.state === "disconnected" ? "Connect" : "Disconnect";
+  $("term-connect").className = ev.state === "disconnected" ? "" : "secondary";
+  $("term-text").disabled = $("term-send").disabled = !on;
+  for (const c of document.querySelectorAll("#quick .chip")) c.disabled = !on;
+  $("term-text").placeholder = on ? "Type a command, Enter to send (↑/↓ for history)"
+                                  : "Connect to use the node";
+}
+
+let partialLine = null;     // a prompt shown without its newline yet
+function termWrite(ev) {
+  if (partialLine) { partialLine.remove(); partialLine = null; }
+  const line = el("div", ev.kind === "out" ? "" : ev.kind);
+  if (ev.kind === "in") line.textContent = "> " + ev.text;
+  else if (ev.kind === "blocked") line.textContent = `> ${ev.text}\n  ${ev.why}`;
+  else line.textContent = ev.text || "\u00a0";
+  screen.append(line);
+  if (ev.partial) partialLine = line;
+  while (screen.childElementCount > MAX_SCREEN_LINES) screen.firstChild.remove();
+  if (screenAtBottom) screen.scrollTop = screen.scrollHeight;
+}
+
+function termConnect() {
+  termSource = new EventSource("/api/term/stream");
+  termSource.onmessage = (m) => {
+    const ev = JSON.parse(m.data);
+    if (ev.kind === "state") setTermState(ev);
+    else termWrite(ev);
+  };
+}
+
+$("term-connect").addEventListener("click", async () => {
+  $("term-connect").disabled = true;
+  try {
+    await api(termState === "disconnected" ? "/api/term/connect" : "/api/term/disconnect", {});
+  } finally { $("term-connect").disabled = false; }
+});
+
+let history = [];
+try { history = JSON.parse(localStorage.getItem("pretty.history") || "[]"); } catch {}
+let histPos = history.length;
+
+async function termSend(text) {
+  if (text && history[history.length - 1] !== text) {
+    history.push(text);
+    history = history.slice(-100);
+    try { localStorage.setItem("pretty.history", JSON.stringify(history)); } catch {}
+  }
+  histPos = history.length;
+  screenAtBottom = true;
+  await api("/api/term/send", { text });   // errors and blocks come back on the stream
+}
+
+$("term-say").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("term-text").value;
+  $("term-text").value = "";
+  await termSend(text);          // an empty line is sent too: some prompts want Enter
+});
+$("term-text").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  e.preventDefault();
+  histPos = Math.max(0, Math.min(history.length, histPos + (e.key === "ArrowUp" ? -1 : 1)));
+  $("term-text").value = history[histPos] || "";
+});
+for (const chip of document.querySelectorAll("#quick .chip")) {
+  chip.addEventListener("click", () => {
+    if (chip.dataset.cmd) termSend(chip.dataset.cmd);
+    else { $("term-text").value = chip.dataset.fill; $("term-text").focus(); }
+  });
+}
+
 // ---- start ------------------------------------------------------------------------------
+let uiVersion = null;
 async function start() {
   try {
     const { data } = await api("/api/me");
+    if (uiVersion && data.ui !== uiVersion) { location.reload(); return; }  // newer page
+    uiVersion = data.ui;
     $("station").textContent = data.callsign || "";
     document.title = `${data.callsign} · prettybpq`;
   } catch { return; }
   $("login").hidden = true; $("app").hidden = false;
   log.replaceChildren();
+  screen.replaceChildren();
   connect();
+  termConnect();
 }
-start();
+function restoreTab() {
+  let saved = "chat";
+  try { saved = localStorage.getItem("pretty.tab") || "chat"; } catch {}
+  showTab(saved === "term" ? "term" : "chat");
+}
+start().then(restoreTab);

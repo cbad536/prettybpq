@@ -48,6 +48,8 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
 - `user` has passwordless sudo. 1 CPU, ~940 MB RAM: keep builds and services light.
 - The router's DNS name `bpq` wrongly points to .239; use 192.168.1.229 or bpq.local.
 - Give the user times in US Eastern.
+- Node.js (v20, apt) is installed only for checking the web UI: run `node --check web/app.js`
+  after every JS change, before telling the user to reload. pretty itself needs only Python 3.11+.
 - Screenshots from the user land in ~/screenshots: the Samba guest share smb://bpq.local/screenshots
   (writable, files owned by user), or scp.
 

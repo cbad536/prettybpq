@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 from .chat import ChatService
 from .config import Config, Secrets
+from .terminal import TerminalService
 
 log = logging.getLogger(__name__)
 
@@ -76,8 +77,13 @@ REASONS = {200: "OK", 302: "Found", 400: "Bad Request", 401: "Unauthorized", 403
 
 
 class App:
-    def __init__(self, cfg: Config, secrets_: Secrets, chat: ChatService):
-        self.cfg, self.secrets, self.chat = cfg, secrets_, chat
+    def __init__(self, cfg: Config, secrets_: Secrets, chat: ChatService,
+                 term: TerminalService):
+        self.cfg, self.secrets, self.chat, self.term = cfg, secrets_, chat, term
+        self.streams = {"/api/chat/stream": chat, "/api/term/stream": term}
+        # Changes whenever the web files change, so an open page knows to reload itself.
+        self.ui_version = hashlib.sha1(b"".join(
+            f.read_bytes() for f in sorted(WEB_DIR.rglob("*")) if f.is_file())).hexdigest()[:12]
         self.sessions: dict[str, float] = {}
         self._login_lock = asyncio.Lock()
 
@@ -87,9 +93,9 @@ class App:
             req = await asyncio.wait_for(self._read_request(reader), 30)
             if req is None:
                 return
-            if req.path == "/api/chat/stream" and req.method == "GET":
+            if req.path in self.streams and req.method == "GET":
                 if self._authed(req):
-                    await self._stream(req, writer)
+                    await self._stream(req, writer, self.streams[req.path])
                     return
                 resp = Response.json({"error": "login required"}, 401)
             else:
@@ -173,9 +179,11 @@ class App:
 
     async def _api(self, req: Request) -> Response:
         if req.path == "/api/me":
-            return Response.json({"callsign": self.cfg.callsign})
+            return Response.json({"callsign": self.cfg.callsign, "ui": self.ui_version})
         if req.path == "/api/chat/state":
             return Response.json(self.chat.snapshot())
+        if req.path == "/api/term/state":
+            return Response.json(self.term.snapshot())
         if req.method != "POST":
             return Response.json({"error": "not found"}, 404)
         if req.path == "/api/chat/join":
@@ -186,6 +194,15 @@ class App:
             return Response.json({"ok": True})
         if req.path == "/api/chat/send":
             err = await self.chat.send(str(req.json().get("text", "")))
+            return Response.json({"ok": not err, "error": err})
+        if req.path == "/api/term/connect":
+            await self.term.connect()
+            return Response.json({"ok": True})
+        if req.path == "/api/term/disconnect":
+            await self.term.disconnect()
+            return Response.json({"ok": True})
+        if req.path == "/api/term/send":
+            err = await self.term.send(str(req.json().get("text", "")))
             return Response.json({"ok": not err, "error": err})
         return Response.json({"error": "not found"}, 404)
 
@@ -201,14 +218,15 @@ class App:
         return Response(200, f.read_bytes(), ctype)
 
     # ---- server-sent events -------------------------------------------------------------
-    async def _stream(self, req: Request, writer):
+    async def _stream(self, req: Request, writer, service):
         writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
                      b"Cache-Control: no-store\r\nConnection: close\r\n\r\n")
-        q = self.chat.subscribe()
+        hub = service.hub
+        q = hub.subscribe()
         try:
             last = int(req.headers.get("last-event-id") or 0)
-            writer.write(self._sse({"kind": "state", **self.chat.snapshot()}))
-            for ev in list(self.chat.events):
+            writer.write(self._sse({"kind": "state", **service.snapshot()}))
+            for ev in list(hub.events):
                 if ev["id"] > last:
                     writer.write(self._sse(ev))
             await writer.drain()
@@ -222,7 +240,7 @@ class App:
         except (ConnectionError, asyncio.CancelledError):
             pass
         finally:
-            self.chat.unsubscribe(q)
+            hub.unsubscribe(q)
             writer.close()
 
     @staticmethod

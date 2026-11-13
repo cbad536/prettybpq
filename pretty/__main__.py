@@ -13,6 +13,7 @@ import logging
 import sys
 
 from .chat import ChatService
+from .terminal import TerminalService
 from .config import DEFAULT_DIR, Secrets, load_config, write_config
 from .telnet import BPQTelnet, TelnetError
 from .web import App, hash_password
@@ -72,7 +73,8 @@ async def check(cfg, secrets_):
 
 async def serve(cfg, secrets_):
     chat = ChatService(cfg, secrets_.get("bpq_user"), secrets_.get("bpq_password"))
-    app = App(cfg, secrets_, chat)
+    term = TerminalService(cfg, secrets_.get("bpq_user"), secrets_.get("bpq_password"))
+    app = App(cfg, secrets_, chat, term)
     server = await asyncio.start_server(app.handle, cfg.listen_host, cfg.listen_port)
     logging.info("prettybpq for %s on http://%s:%d/", cfg.callsign, cfg.listen_host,
                  cfg.listen_port)
@@ -82,6 +84,7 @@ async def serve(cfg, secrets_):
         finally:
             if chat.want_joined:
                 await chat.leave()
+            await term.disconnect()
 
 
 def main():
