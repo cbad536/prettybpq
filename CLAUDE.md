@@ -11,4 +11,4 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
 - The reference node is the TARPN pi (192.168.1.249, linbpq 6.0.21.40, ~/bpq/bpq32.cfg). Read it, never change it unless the user says so.
 - `user` has passwordless sudo here. 1 CPU, ~940 MB RAM: keep builds and services light.
 - Give the user times in US Eastern.
-- Screenshots from the user land in ~/screenshots (copied over with scp).
+- Screenshots from the user land in ~/screenshots: the Samba guest share smb://bpq.local/screenshots (writable, files owned by user), or scp.
