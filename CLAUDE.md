@@ -1,17 +1,38 @@
-# bpq-ui
+# prettybpq
 
 A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229).
+(Renamed from bpq-ui on 2026-11-13; same goals.)
 
 ## Goals (from the user, 2026-11-12)
 - An HTML chat window (BPQ chat).
 - BBS access (read, write and send mail) from the browser.
 
-## Facts
-- linbpq 6.0.26.1 (64-bit, newest as of 2026-11-12) is in ~/bpq with its stock web pages in ~/bpq/HTML. It is not configured or running yet; there is no bpq32.cfg.
-- The reference node is the TARPN pi (192.168.1.249, linbpq 6.0.21.40, ~/bpq/bpq32.cfg). Read it, never change it unless the user says so.
-- `user` has passwordless sudo here. 1 CPU, ~940 MB RAM: keep builds and services light.
+## The node it talks to (state on 2026-11-13)
+- This machine IS the live KO4SSA node now; it replaced the TARPN pi (192.168.1.249), which is
+  switched off. Same calls: node KO4SSA-2 (alias KO4SSA), BBS KO4SSA-1 (VBBB2), chat KO4SSA-9 (ZSSA09).
+  Never put the pi and this machine on the air at the same time.
+- linbpq 6.0.26.1, **32-bit build**, in ~/bpq (~/bpq/linbpq; the 64-bit build is ~/bpq/linbpq64, not
+  used yet). Runs as the systemd service `linbpq` (as user `user`): `sudo systemctl restart linbpq`,
+  logs in `journalctl -u linbpq` and ~/bpq/logs. Config: ~/bpq/bpq32.cfg (node), ~/bpq/linmail.cfg
+  (BBS), ~/bpq/chatconfig.cfg (chat). It is live on RF and forwards mail to N4SD — don't change
+  these configs or restart the node casually; ask the user first.
+- Ports (all on this machine): telnet 8010, FBB/BPQTermTCP 8011, web 7777 (stock pages in ~/bpq/HTML,
+  WebMail at /WebMail, mail admin at /Mail). Web/telnet sysop login: user ko4ssa (password in
+  bpq32.cfg USER= lines; never print or commit it).
+- Radio: NinoTNC (FTDI FT231X, serial D30GPH6M) on USB, /dev/serial/by-id/usb-FTDI_FT231X_USB_UART_D30GPH6M-if00-port0,
+  port 1 (point-to-point link to N4SD-2). Kept attached by ~/bpq-watch (service bpq-tnc-watch here,
+  plus bpq-usb.sh on the NAS). Not part of this project.
+- Partners: N4SD (BBS VBBBS:N4SD-11, reached with "C 1 N4SD-2|C VBBBS"), K4VBX (often off the air),
+  N3MEL routes via N4SD.
+- ~/bpq-tests/connect_test.py "CMD:secs" … logs in to the node over telnet and runs commands — handy
+  for exploring the node/BBS/chat text interfaces.
+
+## Machine
+- `user` has passwordless sudo. 1 CPU, ~940 MB RAM: keep builds and services light.
+- The router's DNS name `bpq` wrongly points to .239; use 192.168.1.229 or bpq.local.
 - Give the user times in US Eastern.
-- Screenshots from the user land in ~/screenshots: the Samba guest share smb://bpq.local/screenshots (writable, files owned by user), or scp.
+- Screenshots from the user land in ~/screenshots: the Samba guest share smb://bpq.local/screenshots
+  (writable, files owned by user), or scp.
 
 ## Reference screenshots (2026-11-12)
 The three "Screenshot 2026-11-12 at 8.07/8.08 PM.png" files in ~/screenshots show the TARPN Home app (V2.4) on the pi, http://192.168.1.249:8085: the Chat tab (log, chatters list, Join/Leave, needs a SWITCH toggle on first), the Node tab (raw node terminal) and the BBS tab (message table with Compose/Refresh/Kill/Reply/Forward/Print and a content pane). This is the old UI the new one should improve on.
