@@ -13,7 +13,10 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
   The KO4SSA details below describe this dev machine only.
 - Never modify BPQ code, and never do anything that could crash or destabilise BPQ.
 - Talk to BPQ only through its own interfaces: the web/HTTP pages (port 7777 here) and telnet (8010 here).
-- The chat, terminal, message and BBS windows are read/use only: they never change BPQ config files.
+- pretty is hands-off: it never changes BPQ config files or node settings on its own. The chat,
+  terminal, message and BBS windows don't write config. But anything the user types by hand
+  (e.g. in the Terminal: REBOOT, TXDELAY 1 50, ...) is sent as-is, unfiltered: it's their node,
+  and they may change or even break it (user, 2026-11-13).
 - Pretty stores the station's BPQ login (callsign + password) so it can log in to WebMail (send mail),
   the mail admin pages (/Mail) and telnet (terminal). It lives in pretty's own secrets file outside the
   repo, mode 600, gitignored. It is used server-side only: never sent to the browser, never logged,

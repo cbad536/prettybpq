@@ -110,8 +110,5 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel);
 }
 .screen .in { color: var(--accent); font-weight: 600; }
-.screen .blocked { color: var(--bad); }
 .screen .note { color: var(--muted); font-style: italic; }
 .term .say input { font-family: ui-monospace, Menlo, Consolas, monospace; }
-.guard-note { margin: 0; padding: 0 16px .5rem; color: var(--muted); font-size: .78rem;
-              background: var(--panel); }

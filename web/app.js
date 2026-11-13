@@ -178,7 +178,7 @@ function setTermState(ev) {
                           : ev.state === "connecting" ? " busy" : "");
   const on = ev.state === "connected";
   $("term-where").textContent = !on ? "" : ev.at_node
-    ? `at node ${ev.nodecall || ""} · settings commands blocked`
+    ? `at node ${ev.nodecall || ""}`
     : `connected to ${ev.where} · commands go to ${ev.where}`;
   $("term-connect").textContent = ev.state === "disconnected" ? "Connect" : "Disconnect";
   $("term-connect").className = ev.state === "disconnected" ? "" : "secondary";
@@ -193,7 +193,6 @@ function termWrite(ev) {
   if (partialLine) { partialLine.remove(); partialLine = null; }
   const line = el("div", ev.kind === "out" ? "" : ev.kind);
   if (ev.kind === "in") line.textContent = "> " + ev.text;
-  else if (ev.kind === "blocked") line.textContent = `> ${ev.text}\n  ${ev.why}`;
   else line.textContent = ev.text || "\u00a0";
   screen.append(line);
   if (ev.partial) partialLine = line;
@@ -229,7 +228,7 @@ async function termSend(text) {
   }
   histPos = history.length;
   screenAtBottom = true;
-  await api("/api/term/send", { text });   // errors and blocks come back on the stream
+  await api("/api/term/send", { text });
 }
 
 $("term-say").addEventListener("submit", async (e) => {

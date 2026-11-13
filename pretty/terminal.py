@@ -1,15 +1,13 @@
 """A node terminal: one telnet session to BPQ, connected and disconnected by the user.
 
-At the node prompt every line goes through nodeguard first. Once the session has connected
-onward (to the BBS, chat or another node), lines go straight through: those are that
-application's commands, not the local node's.
+Whatever the user types is sent as-is, sysop commands included: it's their node. pretty only
+follows whether the session is at the local node prompt or connected onward, to show it.
 """
 import asyncio
 import logging
 import re
 import time
 
-from . import nodeguard
 from .config import Config
 from .events import EventHub
 from .telnet import BPQTelnet, TelnetError
@@ -30,7 +28,7 @@ class TerminalService:
         self._user, self._password = bpq_user, bpq_password
         self.hub = EventHub(keep=2000)
         self.state = "disconnected"     # disconnected | connecting | connected
-        self.at_node = True             # at the local node prompt (guarded) vs. connected onward
+        self.at_node = True             # at the local node prompt vs. connected onward
         self.where = ""                 # what we're connected onward to, for the UI
         self.nodecall = ""
         self._tn: BPQTelnet | None = None
@@ -76,11 +74,6 @@ class TerminalService:
         text = text.replace("\r", " ").replace("\n", " ")[:MAX_LINE].rstrip()
         if self.state != "connected" or not self._tn:
             return "Not connected. Press Connect first."
-        if self.at_node:
-            why = nodeguard.refuse(text)
-            if why:
-                self.hub.event("blocked", text=text, why=why)
-                return why
         self.hub.event("in", text=text)
         async with self._lock:
             gap = self._last_send + MIN_SEND_GAP - time.monotonic()

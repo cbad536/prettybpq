@@ -1,7 +1,7 @@
 """BPQ chat over telnet: one session, joined and left only when the user asks.
 
-Uses only ordinary chat commands. Commands that would change what BPQ stores about the user
-(/N name, /Q QTH) are refused here, because pretty's chat window never changes BPQ settings.
+Whatever the user types is sent as-is (/N name and /Q QTH included). pretty keeps no name or
+QTH of its own: the stations list, including your own entry, always comes from BPQ's /U.
 """
 import asyncio
 import logging
@@ -20,10 +20,6 @@ USERS_HDR_RE = re.compile(r"^(\d+) Station\(s\) connected:")
 USER_RE = re.compile(r"^(\S+)\s+at\s+(\S+)\s+(.*?)\s*\[(.*?)\]\s*Idle for (\d+) seconds", re.I)
 LEFT_CHAT_RE = re.compile(r"returned to node|\*\*\* disconnected", re.I)
 
-BLOCKED = {
-    "/n": "/N sets your stored chat name, which changes BPQ's saved data, so pretty won't send it.",
-    "/q": "/Q sets your stored chat QTH, which changes BPQ's saved data, so pretty won't send it.",
-}
 MAX_LINE = 230           # chatPaclen is usually 236
 MIN_SEND_GAP = 0.5       # seconds between lines we send
 USERS_REFRESH = 300      # seconds between automatic /U refreshes
@@ -92,12 +88,12 @@ class ChatService:
         if self.state != "joined" or not self._tn:
             return "Not in chat. Press Join first."
         word = text.split()[0].lower()
-        if word in BLOCKED:
-            return BLOCKED[word]
         if word in ("/b", "/quit", "/bye"):
             await self.leave()
             return None
         await self._send(text)
+        if word in ("/n", "/q"):
+            self._refresh_users_soon()     # show BPQ's updated name/QTH in the list
         return None
 
     async def _send(self, text: str) -> None:
