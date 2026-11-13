@@ -12,3 +12,6 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
 - `user` has passwordless sudo here. 1 CPU, ~940 MB RAM: keep builds and services light.
 - Give the user times in US Eastern.
 - Screenshots from the user land in ~/screenshots: the Samba guest share smb://bpq.local/screenshots (writable, files owned by user), or scp.
+
+## Reference screenshots (2026-11-12)
+The three "Screenshot 2026-11-12 at 8.07/8.08 PM.png" files in ~/screenshots show the TARPN Home app (V2.4) on the pi, http://192.168.1.249:8085: the Chat tab (log, chatters list, Join/Leave, needs a SWITCH toggle on first), the Node tab (raw node terminal) and the BBS tab (message table with Compose/Refresh/Kill/Reply/Forward/Print and a content pane). This is the old UI the new one should improve on.
