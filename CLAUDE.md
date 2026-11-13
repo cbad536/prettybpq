@@ -36,3 +36,10 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
 
 ## Reference screenshots (2026-11-12)
 The three "Screenshot 2026-11-12 at 8.07/8.08 PM.png" files in ~/screenshots show the TARPN Home app (V2.4) on the pi, http://192.168.1.249:8085: the Chat tab (log, chatters list, Join/Leave, needs a SWITCH toggle on first), the Node tab (raw node terminal) and the BBS tab (message table with Compose/Refresh/Kill/Reply/Forward/Print and a content pane). This is the old UI the new one should improve on.
+
+## GitHub
+- Private repo https://github.com/cbad536/prettybpq, remote `origin` = git@github-prettybpq:cbad536/prettybpq.git.
+- Push access is a deploy key (~/.ssh/prettybpq_deploy, ssh alias github-prettybpq in ~/.ssh/config) with write
+  access to this repo only. There is no gh CLI or account login on this machine, so no PRs/issues from here.
+- Commit identity is set in this repo only: cbad536 <cbad536@users.noreply.github.com>.
+- Never commit passwords (bpq32.cfg / linmail.cfg contents) or the deploy key.
