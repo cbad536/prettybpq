@@ -11,7 +11,9 @@ log = logging.getLogger(__name__)
 
 IAC = 255
 _IAC_RE = re.compile(rb"\xff[\xfb-\xfe].|\xff[\xf0-\xfa]|\xff\xff", re.S)
-_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]|\x1b\[[0-9;]*[A-Za-z]")
+# ANSI sequences first, then ESC + one byte (BPQ chat colour codes, e.g. ESC "c" before a
+# callsign), then any other control character.
+_CTRL_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\x1b.|[\x00-\x08\x0b-\x1f\x7f]", re.S)
 
 
 class TelnetError(Exception):

@@ -4,6 +4,7 @@ Whatever the user types is sent as-is (/N name and /Q QTH included). pretty keep
 QTH of its own: the stations list, including your own entry, always comes from BPQ's /U.
 """
 import asyncio
+import html
 import logging
 import re
 import time
@@ -153,7 +154,8 @@ class ChatService:
 
     def _handle_line(self, line: str) -> bool:
         """Parse one line from the chat server. Returns True if we've left chat."""
-        line = line.rstrip()
+        # Some chat clients (e.g. TARPN Home) send HTML-escaped text: don&#x27;t -> don't.
+        line = html.unescape(line).rstrip()
         if self._users_block is not None:               # inside a /U listing
             m = USER_RE.match(line.strip())
             if m:
