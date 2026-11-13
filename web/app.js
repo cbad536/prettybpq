@@ -15,6 +15,7 @@ async function api(path, body) {
 function showLogin() {
   if (source) { source.close(); source = null; }
   if (termSource) { termSource.close(); termSource = null; }
+  clearInterval(mailTimer); mailTimer = null;
   $("app").hidden = true; $("login").hidden = false; $("pw").focus();
 }
 $("login-form").addEventListener("submit", async (e) => {
@@ -26,6 +27,102 @@ $("login-form").addEventListener("submit", async (e) => {
   else { $("login-error").textContent = "Wrong password."; $("login-error").hidden = false; }
 });
 $("logout").addEventListener("click", async () => { await api("/api/logout", {}); showLogin(); });
+
+// ---- sounds -----------------------------------------------------------------------------
+// A short tone when someone else breaks a quiet chat, a two-note chime for new mail to me.
+// Generated with Web Audio, so there are no sound files. Browsers only allow sound once the
+// user has clicked or typed on the page, so the first event after a fresh load may be silent.
+let soundOn = true, audioCtx = null;
+try { soundOn = localStorage.getItem("pretty.sound") !== "off"; } catch {}
+function audio() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
+  }
+  return audioCtx;
+}
+for (const t of ["pointerdown", "keydown"])
+  document.addEventListener(t, () => { const c = audio(); if (c && c.state === "suspended") c.resume(); });
+
+function beep(notes) {                       // notes: [frequency Hz, start s, length s]
+  if (!soundOn) return;
+  const ctx = audio();
+  if (!ctx) return;
+  const play = () => {
+    const t0 = ctx.currentTime;
+    for (const [f, at, len] of notes) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + at);
+      g.gain.exponentialRampToValueAtTime(0.25, t0 + at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t0 + at); o.stop(t0 + at + len + 0.05);
+    }
+  };
+  if (ctx.state === "running") play(); else ctx.resume().then(play).catch(() => {});
+}
+const chatSound = () => beep([[880, 0, 0.15]]);
+const mailSound = () => beep([[660, 0, 0.18], [990, 0.2, 0.35]]);
+
+function showSound() {
+  $("sound").textContent = soundOn ? "🔔 Sound" : "🔕 Muted";
+  $("sound").setAttribute("aria-pressed", String(soundOn));
+}
+$("sound").addEventListener("click", () => {
+  soundOn = !soundOn;
+  try { localStorage.setItem("pretty.sound", soundOn ? "on" : "off"); } catch {}
+  showSound();
+  if (soundOn) mailSound();                  // a sample, so you know it works
+});
+showSound();
+
+// ---- new mail ---------------------------------------------------------------------------
+// While the page is open, check the "to me" list every minute (a local request to BPQ's
+// WebMail, nothing goes over the air); the BBS tab shows how many are unread. Each new
+// message chimes once: the highest message number already chimed for is kept in this
+// browser, so a reload, a second tab or a later check doesn't chime for it again, and
+// several arriving together get one chime.
+const MAIL_CHECK_MS = 60 * 1000;
+let mailTimer = null, mailChecking = false, mailHeardMem = 0;
+function mailHeard(num) {                    // read (no argument) or raise the high-water mark
+  try {
+    if (num === undefined) return Math.max(mailHeardMem, Number(localStorage.getItem("pretty.mailHeard")) || 0);
+    localStorage.setItem("pretty.mailHeard", String(num));
+  } catch {}
+  mailHeardMem = Math.max(mailHeardMem, num || 0);
+  return mailHeardMem;
+}
+async function checkMail() {
+  if (mailChecking) return;                  // one check at a time, or both would chime
+  mailChecking = true;
+  try {
+    let res;
+    try { res = await api("/api/bbs/list?view=received"); } catch { return; }
+    if (res.status !== 200 || !Array.isArray(res.data.messages)) return;
+    const msgs = res.data.messages.filter(m => m.status !== "K");
+    const unread = msgs.filter(m => m.status === "N").length;
+    const badge = $("bbs-badge");
+    badge.hidden = !unread;
+    badge.textContent = unread;
+    badge.title = `${unread} unread to you`;
+    const newest = Math.max(0, ...msgs.map(m => Number(m.num) || 0));
+    const heard = mailHeard();
+    if (newest > heard) {
+      mailHeard(newest);
+      if (heard) {                           // first run in this browser: just note where we are
+        mailSound();
+        if (!$("bbs").hidden) bbsLoad(true);
+      }
+    }
+  } finally { mailChecking = false; }
+}
+function startMailCheck() {
+  clearInterval(mailTimer);
+  checkMail();
+  mailTimer = setInterval(checkMail, MAIL_CHECK_MS);
+}
 
 // ---- chat -------------------------------------------------------------------------------
 let source = null, state = "left", mycall = "", atBottom = true;
@@ -111,8 +208,16 @@ function showUsers(users) {
   }
 }
 
+// TARPN Home clients post automatic status lines like "V2.4 > $TH:IDL11-13-2026 11:05".
+const STATUS_PING_RE = /^V[\d.]+ > \$TH:/;
+// Chat tones only when a conversation starts: a message from someone else after at least
+// five minutes with no messages (anyone's, including mine; status lines don't count).
+const CHAT_QUIET_MS = 5 * 60 * 1000;
+let streamOpened = 0, lastChatMsg = 0;
 function connect() {
   source = new EventSource("/api/chat/stream");
+  streamOpened = Date.now();
+  source.onopen = () => { streamOpened = Date.now(); };
   source.onmessage = (m) => {
     const ev = JSON.parse(m.data);
     if (ev.kind === "state") {
@@ -121,7 +226,17 @@ function connect() {
       if (ev.users) showUsers(ev.users);
       if (ev.state === "left") showUsers([]);
     } else if (ev.kind === "users") showUsers(ev.users);
-    else addEvent(ev);
+    else {
+      addEvent(ev);
+      if (ev.kind === "message" && !STATUS_PING_RE.test(ev.text)) {
+        // The stream replays recent history when it (re)connects: those lines only set the
+        // clock (by their own time); live lines use the time they arrive.
+        const live = Date.now() - streamOpened > 1500;
+        const at = live ? Date.now() : ev.t * 1000;
+        if (live && !ev.own && at - lastChatMsg >= CHAT_QUIET_MS) chatSound();
+        lastChatMsg = Math.max(lastChatMsg, at);
+      }
+    }
   };
   source.onerror = async () => {
     // EventSource retries by itself; check we're still logged in and the page is current.
@@ -276,6 +391,7 @@ async function bbsLoad(quiet) {
   bbsLoaded = true;
   bbsRender();
   $("bbs-updated").textContent = "updated " + timeFmt.format(new Date());
+  if (mailTimer) checkMail();                 // keep the unread count in step
 }
 
 function bbsRender() {
@@ -315,6 +431,7 @@ async function bbsOpen(num) {
   const { status, data } = await api("/api/bbs/msg?n=" + num);
   if (bbsSelected !== num) return;
   if (status !== 200) { $("read-body").textContent = data.error || "Couldn't load it."; return; }
+  if (mailTimer) checkMail();                 // reading may have cleared an unread
   const h = data.headers, dl = $("read-hdrs");
   for (const [label, key] of [["Subject", "Title"], ["From", "From"], ["To", "To"],
                               ["Date", "Date/Time"], ["Type", "Type/Status"], ["BID", "Bid"]]) {
@@ -563,6 +680,7 @@ async function start() {
   screen.replaceChildren();
   connect();
   termConnect();
+  startMailCheck();
 }
 function restoreTab() {
   let saved = "chat";

@@ -205,3 +205,8 @@ a.btn-link { background: var(--accent); color: var(--accent-text); text-decorati
   .bbs-list { border-right: 0; border-bottom: 1px solid var(--line); }
   .msgs .hide-narrow { display: none; }
 }
+
+/* unread-mail count on the BBS tab */
+.badge { display: inline-block; min-width: 1.2em; margin-left: .35rem; padding: 0 .35em; border-radius: 999px;
+         background: var(--accent); color: var(--accent-text); font-size: .75em; font-weight: 600;
+         line-height: 1.5; text-align: center; }
