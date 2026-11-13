@@ -1,0 +1,235 @@
+"""A small asyncio HTTP server for pretty's UI: static files, a JSON API and server-sent events.
+
+Standard library only, so other stations can run pretty with nothing but Python 3.11+.
+"""
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import mimetypes
+import secrets
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .chat import ChatService
+from .config import Config, Secrets
+
+log = logging.getLogger(__name__)
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+COOKIE = "pretty_session"
+SESSION_TTL = 30 * 86400
+MAX_BODY = 64 * 1024
+
+
+# ---- UI password ------------------------------------------------------------------------
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+    return f"scrypt${salt.hex()}${digest.hex()}"
+
+
+def check_password(password: str, stored: str) -> bool:
+    try:
+        _, salt, digest = stored.split("$")
+        got = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1)
+        return hmac.compare_digest(got.hex(), digest)
+    except (ValueError, AttributeError):
+        return False
+
+
+class Request:
+    def __init__(self, method, path, query, headers, body):
+        self.method, self.path, self.query = method, path, query
+        self.headers, self.body = headers, body
+
+    def cookie(self, name):
+        for part in self.headers.get("cookie", "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == name:
+                return v
+        return None
+
+    def json(self):
+        try:
+            data = json.loads(self.body or b"{}")
+            return data if isinstance(data, dict) else {}
+        except ValueError:
+            return {}
+
+
+class Response:
+    def __init__(self, status=200, body=b"", ctype="application/json", headers=None):
+        self.status, self.body, self.ctype = status, body, ctype
+        self.headers = headers or {}
+
+    @classmethod
+    def json(cls, data, status=200, headers=None):
+        return cls(status, json.dumps(data).encode(), headers=headers)
+
+
+REASONS = {200: "OK", 302: "Found", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
+           404: "Not Found", 405: "Method Not Allowed", 413: "Payload Too Large",
+           500: "Internal Server Error"}
+
+
+class App:
+    def __init__(self, cfg: Config, secrets_: Secrets, chat: ChatService):
+        self.cfg, self.secrets, self.chat = cfg, secrets_, chat
+        self.sessions: dict[str, float] = {}
+        self._login_lock = asyncio.Lock()
+
+    # ---- plumbing -----------------------------------------------------------------------
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        try:
+            req = await asyncio.wait_for(self._read_request(reader), 30)
+            if req is None:
+                return
+            if req.path == "/api/chat/stream" and req.method == "GET":
+                if self._authed(req):
+                    await self._stream(req, writer)
+                    return
+                resp = Response.json({"error": "login required"}, 401)
+            else:
+                resp = await self.route(req)
+        except asyncio.TimeoutError:
+            return
+        except _BodyTooLarge:
+            resp = Response.json({"error": "too large"}, 413)
+        except Exception:
+            log.exception("request failed")
+            resp = Response.json({"error": "server error"}, 500)
+        try:
+            await self._write(writer, resp)
+        except ConnectionError:
+            pass
+        finally:
+            writer.close()
+
+    async def _read_request(self, reader):
+        head = await reader.readuntil(b"\r\n\r\n")
+        lines = head.decode("latin-1").split("\r\n")
+        method, target, _ = lines[0].split(" ", 2)
+        headers = {}
+        for line in lines[1:]:
+            if ":" in line:
+                k, _, v = line.partition(":")
+                headers[k.strip().lower()] = v.strip()
+        length = int(headers.get("content-length", 0) or 0)
+        if length > MAX_BODY:
+            raise _BodyTooLarge()
+        body = await reader.readexactly(length) if length else b""
+        url = urlsplit(target)
+        return Request(method, url.path, url.query, headers, body)
+
+    async def _write(self, writer, resp: Response):
+        head = [f"HTTP/1.1 {resp.status} {REASONS.get(resp.status, 'OK')}",
+                f"Content-Type: {resp.ctype}", f"Content-Length: {len(resp.body)}",
+                "Connection: close", "Cache-Control: no-store",
+                "X-Content-Type-Options: nosniff", "X-Frame-Options: DENY",
+                "Referrer-Policy: same-origin"]
+        head += [f"{k}: {v}" for k, v in resp.headers.items()]
+        writer.write(("\r\n".join(head) + "\r\n\r\n").encode() + resp.body)
+        await writer.drain()
+
+    # ---- auth ---------------------------------------------------------------------------
+    def _authed(self, req: Request) -> bool:
+        token = req.cookie(COOKIE)
+        exp = self.sessions.get(token or "")
+        return bool(exp and exp > time.time())
+
+    async def _login(self, req: Request) -> Response:
+        password = str(req.json().get("password", ""))
+        stored = self.secrets.get("ui_password", "")
+        async with self._login_lock:           # one attempt at a time, slowed on failure
+            ok = await asyncio.to_thread(check_password, password, stored)
+            if not ok:
+                await asyncio.sleep(1.5)
+                return Response.json({"error": "wrong password"}, 401)
+        token = secrets.token_urlsafe(32)
+        self.sessions[token] = time.time() + SESSION_TTL
+        cookie = f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_TTL}"
+        return Response.json({"ok": True}, headers={"Set-Cookie": cookie})
+
+    # ---- routes -------------------------------------------------------------------------
+    async def route(self, req: Request) -> Response:
+        if req.method == "POST" and req.headers.get("x-pretty") != "1":
+            return Response.json({"error": "missing X-Pretty header"}, 403)   # blocks CSRF
+        if req.path == "/api/login" and req.method == "POST":
+            return await self._login(req)
+        if req.path == "/api/logout" and req.method == "POST":
+            self.sessions.pop(req.cookie(COOKIE) or "", None)
+            return Response.json({"ok": True}, headers={
+                "Set-Cookie": f"{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"})
+        if req.path.startswith("/api/"):
+            if not self._authed(req):
+                return Response.json({"error": "login required"}, 401)
+            return await self._api(req)
+        if req.method != "GET":
+            return Response.json({"error": "method not allowed"}, 405)
+        return self._static(req.path)
+
+    async def _api(self, req: Request) -> Response:
+        if req.path == "/api/me":
+            return Response.json({"callsign": self.cfg.callsign})
+        if req.path == "/api/chat/state":
+            return Response.json(self.chat.snapshot())
+        if req.method != "POST":
+            return Response.json({"error": "not found"}, 404)
+        if req.path == "/api/chat/join":
+            await self.chat.join()
+            return Response.json({"ok": True})
+        if req.path == "/api/chat/leave":
+            await self.chat.leave()
+            return Response.json({"ok": True})
+        if req.path == "/api/chat/send":
+            err = await self.chat.send(str(req.json().get("text", "")))
+            return Response.json({"ok": not err, "error": err})
+        return Response.json({"error": "not found"}, 404)
+
+    def _static(self, path: str) -> Response:
+        if path == "/":
+            path = "/index.html"
+        f = (WEB_DIR / path.lstrip("/")).resolve()
+        if WEB_DIR not in f.parents or not f.is_file():
+            return Response(404, b"not found", "text/plain")
+        ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype.endswith("javascript"):
+            ctype += "; charset=utf-8"
+        return Response(200, f.read_bytes(), ctype)
+
+    # ---- server-sent events -------------------------------------------------------------
+    async def _stream(self, req: Request, writer):
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                     b"Cache-Control: no-store\r\nConnection: close\r\n\r\n")
+        q = self.chat.subscribe()
+        try:
+            last = int(req.headers.get("last-event-id") or 0)
+            writer.write(self._sse({"kind": "state", **self.chat.snapshot()}))
+            for ev in list(self.chat.events):
+                if ev["id"] > last:
+                    writer.write(self._sse(ev))
+            await writer.drain()
+            while True:
+                try:
+                    ev = await asyncio.wait_for(q.get(), 25)
+                    writer.write(self._sse(ev))
+                except asyncio.TimeoutError:
+                    writer.write(b": ping\n\n")
+                await writer.drain()
+        except (ConnectionError, asyncio.CancelledError):
+            pass
+        finally:
+            self.chat.unsubscribe(q)
+            writer.close()
+
+    @staticmethod
+    def _sse(ev: dict) -> bytes:
+        idline = f"id: {ev['id']}\n" if "id" in ev else ""
+        return f"{idline}data: {json.dumps(ev)}\n\n".encode()
+
+
+class _BodyTooLarge(Exception):
+    pass

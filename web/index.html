@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prettybpq</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section id="login" class="login" hidden>
+  <form id="login-form" class="card">
+    <h1>prettybpq</h1>
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" autofocus required>
+    <button type="submit">Log in</button>
+    <p id="login-error" class="error" hidden></p>
+  </form>
+</section>
+
+<div id="app" class="app" hidden>
+  <header class="top">
+    <span class="brand">prettybpq <b id="station"></b></span>
+    <nav class="tabs">
+      <button class="tab active" data-tab="chat">Chat</button>
+      <button class="tab" disabled title="Coming soon">Terminal</button>
+      <button class="tab" disabled title="Coming soon">BBS</button>
+    </nav>
+    <button id="logout" class="link">Log out</button>
+  </header>
+
+  <main id="chat" class="chat">
+    <div class="chat-main">
+      <div class="chat-bar">
+        <span id="chat-state" class="pill">Not in chat</span>
+        <button id="join">Join chat</button>
+      </div>
+      <ol id="log" class="log" aria-live="polite"></ol>
+      <form id="say" class="say">
+        <input id="text" autocomplete="off" maxlength="230" placeholder="Join chat to talk" disabled>
+        <button id="send" disabled>Send</button>
+      </form>
+    </div>
+    <aside class="users">
+      <h2>Stations <span id="user-count"></span></h2>
+      <ul id="users"></ul>
+    </aside>
+  </main>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
