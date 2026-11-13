@@ -117,6 +117,7 @@
           </span>
         </div>
         <dl class="hdrs" id="read-hdrs"></dl>
+        <ul class="files read-files" id="read-files" hidden></ul>
         <pre class="body" id="read-body"></pre>
       </section>
 
@@ -134,9 +135,13 @@
             <label>BID <input id="c-bid" maxlength="12" placeholder="optional" spellcheck="false"></label>
           </div>
           <textarea id="c-body" rows="14" spellcheck="true"></textarea>
+          <ul id="c-files" class="files" hidden></ul>
+          <p id="c-files-note" class="hint" hidden></p>
           <div class="pane-bar">
             <button id="c-send" type="submit">Send</button>
             <button id="c-cancel" type="button" class="secondary">Cancel</button>
+            <button id="c-attach" type="button" class="secondary">Attach file…</button>
+            <input id="c-file-input" type="file" multiple hidden>
             <span id="c-status" class="status"></span>
           </div>
           <p class="hint">Mail to other BBSes goes out by radio at the next forwarding session.</p>

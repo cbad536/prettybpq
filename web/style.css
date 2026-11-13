@@ -176,6 +176,19 @@ button.danger-solid { background: var(--bad); color: #fff; }
 .status.ok { color: var(--ok); }
 .status.bad { color: var(--bad); }
 .hint { color: var(--muted); font-size: .8rem; margin: 0; }
+.hint.warn { color: var(--warn); }
+.hint.bad { color: var(--bad); }
+.files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3rem; }
+.files li { display: flex; align-items: center; gap: .6rem; padding: .35rem .6rem;
+            border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+            font-size: .88rem; }
+.files .fname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.files .fsize { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.files button { padding: .1rem .5rem; background: none; color: var(--muted); font-size: 1rem; }
+#c-attach { margin-left: auto; }
+.read-files { padding: .6rem 16px; border-bottom: 1px solid var(--line); }
+a.btn-link { background: var(--accent); color: var(--accent-text); text-decoration: none;
+             border-radius: 6px; padding: .2rem .7rem; font-size: .85rem; white-space: nowrap; }
 
 @media (max-width: 860px) {
   .bbs-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1.2fr); }

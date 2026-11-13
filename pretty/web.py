@@ -8,10 +8,11 @@ import hmac
 import json
 import logging
 import mimetypes
+import re
 import secrets
 import time
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from .bbs import BBSError, WebMail
 from .chat import ChatService
@@ -23,7 +24,7 @@ log = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 COOKIE = "pretty_session"
 SESSION_TTL = 30 * 86400
-MAX_BODY = 256 * 1024        # long BBS messages
+MAX_BODY = 512 * 1024        # long BBS messages plus base64 attachments (100 KB of files)
 
 
 # ---- UI password ------------------------------------------------------------------------
@@ -220,6 +221,12 @@ class App:
             num = _int(q.get("n"))
             if req.path == "/api/bbs/msg" and num:
                 return Response.json(await self.bbs.read(num))
+            if req.path == "/api/bbs/attachment" and num and _int(q.get("i")):
+                name, content = await self.bbs.attachment(num, _int(q.get("i")))
+                safe = re.sub(r'[^\w.\- ]', "_", name) or "attachment"
+                return Response(200, content, "application/octet-stream", headers={
+                    "Content-Disposition": f'attachment; filename="{safe}"; '
+                                           f"filename*=UTF-8''{quote(name)}"})
             if req.path == "/api/bbs/replyform" and num:
                 return Response.json(await self.bbs.reply_form(num))
         elif req.method == "POST":
@@ -232,7 +239,8 @@ class App:
             if req.path == "/api/bbs/send":
                 await self.bbs.send(str(body.get("to", "")), str(body.get("subject", "")),
                                     str(body.get("body", "")), str(body.get("type", "P")),
-                                    str(body.get("bid", "")))
+                                    str(body.get("bid", "")),
+                                    [a for a in body.get("attachments") or [] if isinstance(a, dict)])
                 return Response.json({"ok": True})
         return Response.json({"error": "not found"}, 404)
 

@@ -7,6 +7,8 @@ time, so BPQ's web server never sees more than a single pretty user would cause.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import html
 import logging
 import re
@@ -34,6 +36,11 @@ BBS_PROMPT_RE = re.compile(r"(?:^|\n)de \S+>\s*$")
 QUEUE_RE = re.compile(r"^(\S+) (\d+) Msgs", re.M)
 
 
+MAX_ATTACH = 100 * 1024      # BPQ WebMail can't download files over 100K; links move ~1.5 KB/min
+B2_HEADER_RE = re.compile(r"^(MID|Date|Type|From|To|Cc|Subject|Mbo|Body|File): ?(.*)$")
+DISPOSITION_RE = re.compile(r'filename="([^"]*)"')
+
+
 class BBSError(Exception):
     pass
 
@@ -52,12 +59,16 @@ class WebMail:
 
     # ---- HTTP ---------------------------------------------------------------------------
     def _http(self, path: str, data: bytes | None = None, ctype: str | None = None) -> str:
+        return self._http_raw(path, data, ctype)[0].decode("utf-8", "replace")
+
+    def _http_raw(self, path: str, data: bytes | None = None,
+                  ctype: str | None = None) -> tuple[bytes, dict]:
         req = urllib.request.Request(self.base + path, data=data)
         if ctype:
             req.add_header("Content-Type", ctype)
         try:
-            with urllib.request.urlopen(req, timeout=20) as r:
-                return r.read().decode("utf-8", "replace")
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read(), dict(r.headers)
         except OSError as e:
             raise BBSError(f"BPQ web server didn't answer: {e}") from None
 
@@ -98,6 +109,18 @@ class WebMail:
         page = await self._call(self._get, f"/WebMail/WM?{{key}}&{int(num)}")
         return parse_message(num, page)
 
+    async def attachment(self, num: int, index: int) -> tuple[str, bytes]:
+        """Attachment `index` (1-based) of message `num`, as (filename, content)."""
+        def fetch():
+            self._get(f"/WebMail/DL?{{key}}&{int(num)}")    # selects the message for download
+            content, headers = self._http_raw(f"/WebMail/GetDownLoad?{self._key}&{int(index)}")
+            m = DISPOSITION_RE.search(headers.get("Content-Disposition", ""))
+            if not m:
+                raise BBSError("BPQ didn't return that attachment (files over 100K can't be "
+                               "downloaded through WebMail)")
+            return m.group(1), content
+        return await self._call(fetch)
+
     async def kill(self, num: int) -> None:
         await self._call(self._get, f"/WebMail/WMDel/{int(num)}?{{key}}")
 
@@ -109,15 +132,25 @@ class WebMail:
         return {"to": fields.get("To", ""), "subject": fields.get("Subj", "")}
 
     async def send(self, to: str, subject: str, body: str, mtype: str = "P",
-                   bid: str = "") -> None:
+                   bid: str = "", attachments: list | None = None) -> None:
         to, subject = to.strip(), " ".join(subject.split())
         if not to or not subject:
             raise BBSError("To and Subject are both needed")
         if mtype not in ("P", "B", "T"):
             raise BBSError("Type must be P, B or T")
+        files = []
+        for a in attachments or []:
+            name = re.sub(r'[\x00-\x1f"\\/]', "_", str(a.get("name", "")))[-100:] or "file"
+            try:
+                content = base64.b64decode(str(a.get("data", "")), validate=True)
+            except (binascii.Error, ValueError):
+                raise BBSError(f"Attachment {name} didn't arrive intact") from None
+            files.append(("myFile[]", name, content))
+        if sum(len(c) for _, _, c in files) > MAX_ATTACH:
+            raise BBSError(f"Attachments are limited to {MAX_ATTACH // 1024} KB in total")
         fields = {"To": to, "Subj": subject, "Type": mtype, "BID": bid.strip(),
                   "Msg": body.replace("\r\n", "\n").replace("\n", "\r\n"), "Send": "Send"}
-        data, ctype = multipart(fields, files=("myFile[]", "myFile2[]", "myFile3[]"))
+        data, ctype = multipart(fields, files)
         page = await self._call(lambda: self._get("/WebMail/EMSave?{key}", data=data,
                                                   ctype=ctype))
         m = re.search(r"<h3[^>]*>(.*?)</h3>", page, re.S)
@@ -175,6 +208,8 @@ def parse_message(num: int, page: str) -> dict:
     if not m:
         raise BBSError(f"Message {num} wasn't found")
     text = html.unescape(m.group(1)).replace("\r\n", "\n").replace("\r", "\n")
+    if text.startswith("MID: "):
+        return parse_b2(num, text)
     headers, lines = {}, text.split("\n")
     i = 0
     while i < len(lines):
@@ -186,17 +221,49 @@ def parse_message(num: int, page: str) -> dict:
     if i < len(lines) and not lines[i].strip():
         i += 1
     body = END_RE.sub("", "\n".join(lines[i:])).rstrip()
-    return {"num": int(num), "headers": headers, "body": body}
+    return {"num": int(num), "headers": headers, "body": body, "attachments": []}
 
 
-def multipart(fields: dict, files: tuple = ()) -> tuple[bytes, str]:
+def parse_b2(num: int, text: str) -> dict:
+    """A Winlink B2 message (how BPQ stores mail with attachments): header lines, a blank line,
+    the body (Body: gives its length), then WebMail's own 'Attachment name' previews."""
+    headers, files = {}, []
+    head, _, rest = text.partition("\n\n")
+    for line in head.split("\n"):
+        m = B2_HEADER_RE.match(line)
+        if not m:
+            continue
+        k, v = m.group(1), m.group(2).strip()
+        if k == "File":
+            size, _, name = v.partition(" ")
+            files.append({"index": len(files) + 1, "name": name.strip(),
+                          "size": int(size) if size.isdigit() else 0})
+        else:
+            headers[k] = v
+    try:
+        body = rest.encode("utf-8")[:int(headers.get("Body", ""))].decode("utf-8", "replace")
+    except ValueError:
+        body = rest
+    shown = {"From": headers.get("From", ""), "To": headers.get("To", ""),
+             "Date/Time": headers.get("Date", ""), "Type/Status": headers.get("Type", ""),
+             "Bid": headers.get("MID", ""), "Title": headers.get("Subject", "")}
+    return {"num": int(num), "headers": {k: v for k, v in shown.items() if v},
+            "body": END_RE.sub("", body).rstrip(), "attachments": files}
+
+
+def multipart(fields: dict, files: list) -> tuple[bytes, str]:
+    """BPQ's message form: text fields, attachments as myFile[], and the header/footer file
+    fields (myFile2[], myFile3[]) always present, empty."""
     boundary = "----pretty" + secrets.token_hex(12)
-    parts = []
+    out = []
     for name, value in fields.items():
-        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
-                     f"{value}\r\n")
-    for name in files:   # BPQ's form always has these; send them empty
-        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; '
-                     f'filename=""\r\nContent-Type: application/octet-stream\r\n\r\n\r\n')
-    parts.append(f"--{boundary}--\r\n")
-    return "".join(parts).encode("utf-8"), f"multipart/form-data; boundary={boundary}"
+        out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
+                   f"{value}\r\n".encode("utf-8"))
+    parts = files or [("myFile[]", "", b"")]
+    parts = parts + [("myFile2[]", "", b""), ("myFile3[]", "", b"")]
+    for field, filename, content in parts:
+        out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; '
+                   f'filename="{filename}"\r\nContent-Type: application/octet-stream\r\n\r\n'
+                   .encode("utf-8") + content + b"\r\n")
+    out.append(f"--{boundary}--\r\n".encode())
+    return b"".join(out), f"multipart/form-data; boundary={boundary}"

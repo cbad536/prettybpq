@@ -310,6 +310,7 @@ async function bbsOpen(num) {
   $("kill-confirm").hidden = true; $("read-kill").hidden = false;
   bbsShowPane("read");
   $("read-hdrs").replaceChildren();
+  $("read-files").replaceChildren(); $("read-files").hidden = true;
   $("read-body").textContent = "Loading…";
   const { status, data } = await api("/api/bbs/msg?n=" + num);
   if (bbsSelected !== num) return;
@@ -321,6 +322,17 @@ async function bbsOpen(num) {
     dl.append(el("dt", "", label), el("dd", key === "Title" ? "title" : "", h[key]));
   }
   $("read-body").textContent = data.body;
+  const files = $("read-files");
+  files.replaceChildren();
+  files.hidden = !data.attachments.length;
+  for (const a of data.attachments) {
+    const li = el("li");
+    const dl = el("a", "btn-link", "Download");
+    dl.href = `/api/bbs/attachment?n=${num}&i=${a.index}`;
+    dl.setAttribute("download", a.name);
+    li.append(el("span", "fname", a.name), el("span", "fsize", fmtSize(a.size)), dl);
+    files.append(li);
+  }
   const row = bbsMessages.find(m => m.num === num);
   if (row && row.status === "N") bbsLoad(true);     // BPQ may now show it as read
 }
@@ -350,6 +362,7 @@ function bbsCompose(title, to = "", subject = "", type = "P") {
   $("compose-title").textContent = title;
   $("c-to").value = to; $("c-subj").value = subject; $("c-type").value = type;
   $("c-bid").value = ""; $("c-body").value = "";
+  attachments = []; showAttachments();
   $("c-status").textContent = ""; $("c-status").className = "status";
   $("c-send").disabled = false;
   bbsShowPane("compose");
@@ -370,8 +383,10 @@ $("c-cancel").addEventListener("click", () => {
 });
 $("compose").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (attachTotal() > MAX_ATTACH) return;
   const msg = { to: $("c-to").value.trim().toUpperCase(), subject: $("c-subj").value,
-                type: $("c-type").value, bid: $("c-bid").value, body: $("c-body").value };
+                type: $("c-type").value, bid: $("c-bid").value, body: $("c-body").value,
+                attachments: attachments.map(a => ({ name: a.name, data: a.data })) };
   $("c-send").disabled = true;
   $("c-status").className = "status"; $("c-status").textContent = "Sending…";
   const { status, data } = await api("/api/bbs/send", msg);
@@ -382,8 +397,57 @@ $("compose").addEventListener("submit", async (e) => {
     return;
   }
   $("c-status").className = "status ok";
-  $("c-status").textContent = `Saved to the BBS for ${msg.to}.`;
+  $("c-status").textContent = `Saved to the BBS for ${msg.to}` +
+    (attachments.length ? ` with ${attachments.length} attachment${attachments.length > 1 ? "s" : ""}.` : ".");
   bbsLoad(true);
+});
+
+// attachments: the browser's own file chooser (Finder on a Mac: every folder, network share,
+// mounted and USB drive the computer can see). Files are read here and sent with the message.
+const MAX_ATTACH = 100 * 1024;          // matches the server's limit (BPQ WebMail's own)
+const WARN_ATTACH = 20 * 1024;
+const RF_BYTES_PER_MIN = 1600;          // what the N4SD link managed on 2026-11-13
+let attachments = [];
+const attachTotal = () => attachments.reduce((n, a) => n + a.size, 0);
+function fmtSize(n) { return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`; }
+function fmtAir(n) {
+  const min = n / RF_BYTES_PER_MIN;
+  return min < 1 ? "under a minute" : `about ${Math.round(min)} min`;
+}
+function showAttachments() {
+  const ul = $("c-files");
+  ul.replaceChildren();
+  attachments.forEach((a, i) => {
+    const li = el("li");
+    const rm = el("button", "", "×");
+    rm.type = "button"; rm.title = "Remove"; rm.setAttribute("aria-label", "Remove " + a.name);
+    rm.addEventListener("click", () => { attachments.splice(i, 1); showAttachments(); });
+    li.append(el("span", "fname", a.name), el("span", "fsize", fmtSize(a.size)), rm);
+    ul.append(li);
+  });
+  ul.hidden = !attachments.length;
+  const total = attachTotal(), note = $("c-files-note");
+  note.hidden = !attachments.length;
+  if (total > MAX_ATTACH) {
+    note.className = "hint bad";
+    note.textContent = `${fmtSize(total)} attached — over the ${MAX_ATTACH / 1024} KB limit. Remove something to send.`;
+  } else {
+    note.className = "hint" + (total > WARN_ATTACH ? " warn" : "");
+    note.textContent = `${fmtSize(total)} attached: ${fmtAir(total)} of radio time per hop` +
+      (total > WARN_ATTACH ? ". That's a lot for a packet link." : ".");
+  }
+  $("c-send").disabled = total > MAX_ATTACH;
+}
+$("c-attach").addEventListener("click", () => $("c-file-input").click());
+$("c-file-input").addEventListener("change", async () => {
+  for (const f of $("c-file-input").files) {
+    const buf = new Uint8Array(await f.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+    attachments.push({ name: f.name, size: f.size, data: btoa(bin) });
+  }
+  $("c-file-input").value = "";
+  showAttachments();
 });
 
 // views, filter, refresh
