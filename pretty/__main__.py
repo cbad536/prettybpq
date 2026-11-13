@@ -12,6 +12,7 @@ import getpass
 import logging
 import sys
 
+from .bbs import WebMail
 from .chat import ChatService
 from .terminal import TerminalService
 from .config import DEFAULT_DIR, Secrets, load_config, write_config
@@ -32,6 +33,7 @@ def setup(cfg, secrets_):
     cfg.telnet_port = int(ask("BPQ telnet port (bpq32.cfg TCPPORT)", cfg.telnet_port))
     cfg.http_port = int(ask("BPQ web port (bpq32.cfg HTTPPORT)", cfg.http_port))
     cfg.chat_command = ask("Node command that enters chat", cfg.chat_command)
+    cfg.bbs_command = ask("Node command that enters the BBS", cfg.bbs_command)
     cfg.listen_port = int(ask("Port for pretty's web UI", cfg.listen_port))
     print("\nThe BPQ login pretty uses (a USER= line in bpq32.cfg). Stored in")
     print(f"{cfg.secrets_path} (mode 600); never shown in the browser or logs.")
@@ -74,7 +76,8 @@ async def check(cfg, secrets_):
 async def serve(cfg, secrets_):
     chat = ChatService(cfg, secrets_.get("bpq_user"), secrets_.get("bpq_password"))
     term = TerminalService(cfg, secrets_.get("bpq_user"), secrets_.get("bpq_password"))
-    app = App(cfg, secrets_, chat, term)
+    bbs = WebMail(cfg, secrets_.get("bpq_user"), secrets_.get("bpq_password"))
+    app = App(cfg, secrets_, chat, term, bbs)
     server = await asyncio.start_server(app.handle, cfg.listen_host, cfg.listen_port)
     logging.info("prettybpq for %s on http://%s:%d/", cfg.callsign, cfg.listen_host,
                  cfg.listen_port)

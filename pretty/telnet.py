@@ -53,6 +53,21 @@ class BPQTelnet:
         self._send_raw(text)
         await self.writer.drain()
 
+    async def read_until(self, pattern: "re.Pattern", timeout: float = 15) -> str:
+        """Read until the text so far matches `pattern` (e.g. a prompt). Returns all of it."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + timeout
+        text = ""
+        while not pattern.search(text):
+            left = end - loop.time()
+            if left <= 0:
+                raise TelnetError("BPQ didn't answer in time")
+            data = await asyncio.wait_for(self._recv(), left)
+            if not data:
+                raise TelnetError("BPQ closed the telnet connection")
+            text += self._clean(data)
+        return text
+
     async def _read_quiet(self, timeout: float, quiet: float = 0.7) -> str:
         """Read until nothing new arrives for `quiet` seconds (or `timeout` overall)."""
         loop = asyncio.get_running_loop()

@@ -157,6 +157,7 @@ function showTab(name) {
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== name;
   try { localStorage.setItem("pretty.tab", name); } catch {}
   if (name === "term") { screen.scrollTop = screen.scrollHeight; $("term-text").focus(); }
+  else if (name === "bbs") { if (!bbsLoaded) bbsLoad(); }
   else { log.scrollTop = log.scrollHeight; trimLog(); }
 }
 
@@ -250,6 +251,176 @@ for (const chip of document.querySelectorAll("#quick .chip")) {
   });
 }
 
+// ---- bbs --------------------------------------------------------------------------------
+const STATUS_TEXT = { N: "not read", Y: "read", F: "forwarded", K: "killed", H: "held",
+                      D: "delivered", "$": "bulletin, being forwarded" };
+const TYPE_TEXT = { P: "personal", B: "bulletin", T: "NTS traffic" };
+let bbsView = "all", bbsMessages = [], bbsSelected = null, bbsLoaded = false, bbsLoading = 0;
+let bbsShowKilled = false;
+
+function bbsShowPane(which) {
+  for (const p of ["empty", "read", "compose"]) $("pane-" + p).hidden = p !== which;
+}
+
+async function bbsLoad(quiet) {
+  const ticket = ++bbsLoading;
+  if (!quiet) { $("bbs-empty").hidden = false; $("bbs-empty").textContent = "Loading…"; }
+  const { status, data } = await api("/api/bbs/list?view=" + bbsView);
+  if (ticket !== bbsLoading) return;          // a newer load started
+  if (status !== 200) {
+    $("bbs-empty").hidden = false;
+    $("bbs-empty").textContent = data.error || "Couldn't load the message list.";
+    return;
+  }
+  bbsMessages = data.messages;
+  bbsLoaded = true;
+  bbsRender();
+}
+
+function bbsRender() {
+  const f = $("bbs-filter").value.trim().toLowerCase();
+  const rows = bbsMessages.filter(m => (bbsShowKilled || m.status !== "K") && (!f ||
+    `${m.num} ${m.from} ${m.to} ${m.at} ${m.subject}`.toLowerCase().includes(f)));
+  const tbody = $("bbs-rows");
+  tbody.replaceChildren();
+  for (const m of rows) {
+    const tr = el("tr", (m.status === "N" ? "unread" : "") + (m.num === bbsSelected ? " sel" : ""));
+    tr.dataset.num = m.num;
+    const ts = el("span", "ts " + m.status, m.type + m.status);
+    ts.title = `${TYPE_TEXT[m.type] || m.type}, ${STATUS_TEXT[m.status] || m.status}`;
+    const tdTs = el("td"); tdTs.append(ts);
+    tr.append(el("td", "num", m.num), el("td", "hide-narrow", m.date), tdTs, el("td", "", m.from),
+              el("td", "hide-narrow", m.at ? `${m.to}@${m.at}` : m.to),
+              el("td", "subj", m.subject), el("td", "num hide-narrow", m.size));
+    tbody.append(tr);
+  }
+  $("bbs-empty").hidden = rows.length > 0;
+  $("bbs-empty").textContent = f ? "No messages match the filter." : "No messages.";
+}
+
+$("bbs-rows").addEventListener("click", (e) => {
+  const tr = e.target.closest("tr");
+  if (tr) bbsOpen(Number(tr.dataset.num));
+});
+
+async function bbsOpen(num) {
+  bbsSelected = num;
+  for (const tr of $("bbs-rows").children) tr.classList.toggle("sel", Number(tr.dataset.num) === num);
+  $("kill-confirm").hidden = true; $("read-kill").hidden = false;
+  bbsShowPane("read");
+  $("read-hdrs").replaceChildren();
+  $("read-body").textContent = "Loading…";
+  const { status, data } = await api("/api/bbs/msg?n=" + num);
+  if (bbsSelected !== num) return;
+  if (status !== 200) { $("read-body").textContent = data.error || "Couldn't load it."; return; }
+  const h = data.headers, dl = $("read-hdrs");
+  for (const [label, key] of [["Subject", "Title"], ["From", "From"], ["To", "To"],
+                              ["Date", "Date/Time"], ["Type", "Type/Status"], ["BID", "Bid"]]) {
+    if (!h[key]) continue;
+    dl.append(el("dt", "", label), el("dd", key === "Title" ? "title" : "", h[key]));
+  }
+  $("read-body").textContent = data.body;
+  const row = bbsMessages.find(m => m.num === num);
+  if (row && row.status === "N") bbsLoad(true);     // BPQ may now show it as read
+}
+
+// kill, with an inline confirmation
+$("read-kill").addEventListener("click", () => {
+  $("kill-num").textContent = "#" + bbsSelected;
+  $("kill-confirm").hidden = false; $("read-kill").hidden = true;
+});
+$("kill-no").addEventListener("click", () => {
+  $("kill-confirm").hidden = true; $("read-kill").hidden = false;
+});
+$("kill-yes").addEventListener("click", async () => {
+  const num = bbsSelected;
+  $("kill-yes").disabled = true;
+  try {
+    const { status, data } = await api("/api/bbs/kill", { num });
+    if (status !== 200) { $("read-body").textContent = data.error || "Kill failed."; return; }
+    bbsSelected = null;
+    bbsShowPane("empty");
+    await bbsLoad(true);
+  } finally { $("kill-yes").disabled = false; $("kill-confirm").hidden = true; $("read-kill").hidden = false; }
+});
+
+// compose and reply
+function bbsCompose(title, to = "", subject = "", type = "P") {
+  $("compose-title").textContent = title;
+  $("c-to").value = to; $("c-subj").value = subject; $("c-type").value = type;
+  $("c-bid").value = ""; $("c-body").value = "";
+  $("c-status").textContent = ""; $("c-status").className = "status";
+  $("c-send").disabled = false;
+  bbsShowPane("compose");
+  (to ? $("c-body") : $("c-to")).focus();
+}
+$("bbs-compose").addEventListener("click", () => {
+  bbsSelected = null; bbsRender(); bbsCompose("New message");
+});
+$("read-reply").addEventListener("click", async () => {
+  const num = bbsSelected;
+  const { status, data } = await api("/api/bbs/replyform?n=" + num);
+  if (status !== 200) { $("read-body").textContent = data.error || "Couldn't start a reply."; return; }
+  const subj = /^re:/i.test(data.subject) ? data.subject : "Re: " + data.subject;
+  bbsCompose(`Reply to #${num}`, data.to, subj.slice(0, 60));
+});
+$("c-cancel").addEventListener("click", () => {
+  if (bbsSelected) bbsOpen(bbsSelected); else bbsShowPane("empty");
+});
+$("compose").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = { to: $("c-to").value.trim().toUpperCase(), subject: $("c-subj").value,
+                type: $("c-type").value, bid: $("c-bid").value, body: $("c-body").value };
+  $("c-send").disabled = true;
+  $("c-status").className = "status"; $("c-status").textContent = "Sending…";
+  const { status, data } = await api("/api/bbs/send", msg);
+  if (status !== 200) {
+    $("c-send").disabled = false;
+    $("c-status").className = "status bad";
+    $("c-status").textContent = data.error || "Not sent.";
+    return;
+  }
+  $("c-status").className = "status ok";
+  $("c-status").textContent = `Saved to the BBS for ${msg.to}.`;
+  bbsLoad(true);
+});
+
+// views, filter, refresh
+for (const chip of document.querySelectorAll("#bbs-views .chip[data-view]")) {
+  chip.addEventListener("click", () => {
+    bbsView = chip.dataset.view;
+    for (const c of document.querySelectorAll("#bbs-views .chip[data-view]"))
+      c.classList.toggle("on", c === chip);
+    bbsLoad();
+  });
+}
+$("bbs-filter").addEventListener("input", bbsRender);
+$("bbs-killed").addEventListener("click", () => {
+  bbsShowKilled = !bbsShowKilled;
+  $("bbs-killed").classList.toggle("on", bbsShowKilled);
+  $("bbs-killed").setAttribute("aria-pressed", bbsShowKilled);
+  bbsRender();
+});
+
+function bbsStatus(text, bad) {
+  $("bbs-status").textContent = text;
+  $("bbs-status").className = "bbs-status" + (bad ? " bad" : "");
+  $("bbs-status").hidden = !text;
+}
+$("bbs-forward").addEventListener("click", async () => {
+  $("bbs-forward").disabled = true;
+  bbsStatus("Checking what's waiting to forward…");
+  try {
+    const { status, data } = await api("/api/bbs/forward", {});
+    if (status !== 200) return bbsStatus(data.error || "Couldn't start forwarding.", true);
+    if (!data.started.length) return bbsStatus("Nothing is waiting to forward.");
+    bbsStatus("Forwarding started: " + data.started.map(q =>
+      `${q.bbs} (${q.msgs} msg${q.msgs === 1 ? "" : "s"})`).join(", ") +
+      ". Messages show F (forwarded) once sent; Refresh to check.");
+  } finally { $("bbs-forward").disabled = false; }
+});
+$("bbs-refresh").addEventListener("click", () => bbsLoad());
+
 // ---- start ------------------------------------------------------------------------------
 let uiVersion = null;
 async function start() {
@@ -269,6 +440,6 @@ async function start() {
 function restoreTab() {
   let saved = "chat";
   try { saved = localStorage.getItem("pretty.tab") || "chat"; } catch {}
-  showTab(saved === "term" ? "term" : "chat");
+  showTab(["chat", "term", "bbs"].includes(saved) ? saved : "chat");
 }
 start().then(restoreTab);

@@ -112,3 +112,72 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .screen .in { color: var(--accent); font-weight: 600; }
 .screen .note { color: var(--muted); font-style: italic; }
 .term .say input { font-family: ui-monospace, Menlo, Consolas, monospace; }
+
+/* bbs */
+.bbs { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.bbs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
+           padding: .55rem 16px; border-bottom: 1px solid var(--line); }
+.views { display: flex; flex-wrap: wrap; gap: .3rem; flex: 1; }
+.chip.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.chip.toggle { border-style: dashed; }
+.chip.toggle.on { background: color-mix(in srgb, var(--bad) 15%, transparent);
+                  color: var(--bad); border-color: var(--bad); border-style: solid; }
+.bbs-status { margin: 0; padding: .45rem 16px; font-size: .9rem; border-bottom: 1px solid var(--line);
+              background: var(--own); }
+.bbs-status.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
+#bbs-filter { width: 11rem; padding: .35rem .6rem; }
+.bbs-split { flex: 1; min-height: 0; display: grid;
+             grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+.bbs-list { overflow: auto; border-right: 1px solid var(--line); background: var(--panel); }
+.msgs { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.msgs th { position: sticky; top: 0; background: var(--panel); text-align: left;
+           color: var(--muted); font-weight: 600; font-size: .75rem; text-transform: uppercase;
+           letter-spacing: .04em; padding: .45rem .5rem; border-bottom: 1px solid var(--line); }
+.msgs td { padding: .32rem .5rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.msgs td.subj { white-space: normal; min-width: 10rem; }
+.msgs .num { text-align: right; font-variant-numeric: tabular-nums; }
+.msgs tbody tr { cursor: pointer; }
+.msgs tbody tr:hover { background: var(--bg); }
+.msgs tbody tr.sel { background: var(--own); }
+.msgs tr.unread td { font-weight: 650; }
+.ts { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem;
+      padding: .05rem .35rem; border-radius: 4px; background: var(--bg); }
+.ts.N { color: var(--accent); }
+.ts.K { color: var(--bad); text-decoration: line-through; }
+.empty { color: var(--muted); padding: 1rem 16px; margin: 0; }
+.pane { overflow: auto; min-height: 0; display: flex; flex-direction: column; }
+.pane-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
+            padding: .55rem 16px; }
+#pane-read .pane-bar { border-bottom: 1px solid var(--line); }
+.confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem;
+           font-size: .9rem; }
+button.danger { color: var(--bad); }
+button.danger-solid { background: var(--bad); color: #fff; }
+.hdrs { display: grid; grid-template-columns: max-content 1fr; gap: .2rem .9rem;
+        margin: 0; padding: .7rem 16px; font-size: .9rem; border-bottom: 1px solid var(--line); }
+.hdrs dt { color: var(--muted); }
+.hdrs dd { margin: 0; overflow-wrap: anywhere; }
+.hdrs dd.title { font-weight: 650; }
+.body { margin: 0; padding: .8rem 16px; white-space: pre-wrap; overflow-wrap: anywhere;
+        font: 13.5px/1.4 ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+.compose { display: flex; flex-direction: column; gap: .55rem; padding: .8rem 16px; }
+.compose h2 { margin: 0; font-size: 1.05rem; }
+.compose label { display: flex; flex-direction: column; gap: .2rem; font-size: .85rem;
+                 color: var(--muted); }
+.compose .row { display: flex; flex-wrap: wrap; gap: .8rem; }
+.compose .row label { flex: 1; min-width: 9rem; }
+.compose select, .compose textarea {
+  font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: .5rem .6rem; }
+.compose textarea { font: 13.5px/1.4 ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
+.compose .pane-bar { padding: 0; }
+.status { color: var(--muted); font-size: .9rem; }
+.status.ok { color: var(--ok); }
+.status.bad { color: var(--bad); }
+.hint { color: var(--muted); font-size: .8rem; margin: 0; }
+
+@media (max-width: 860px) {
+  .bbs-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1.2fr); }
+  .bbs-list { border-right: 0; border-bottom: 1px solid var(--line); }
+  .msgs .hide-narrow { display: none; }
+}

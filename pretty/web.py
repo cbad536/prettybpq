@@ -11,8 +11,9 @@ import mimetypes
 import secrets
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
+from .bbs import BBSError, WebMail
 from .chat import ChatService
 from .config import Config, Secrets
 from .terminal import TerminalService
@@ -22,7 +23,7 @@ log = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 COOKIE = "pretty_session"
 SESSION_TTL = 30 * 86400
-MAX_BODY = 64 * 1024
+MAX_BODY = 256 * 1024        # long BBS messages
 
 
 # ---- UI password ------------------------------------------------------------------------
@@ -78,8 +79,8 @@ REASONS = {200: "OK", 302: "Found", 400: "Bad Request", 401: "Unauthorized", 403
 
 class App:
     def __init__(self, cfg: Config, secrets_: Secrets, chat: ChatService,
-                 term: TerminalService):
-        self.cfg, self.secrets, self.chat, self.term = cfg, secrets_, chat, term
+                 term: TerminalService, bbs: WebMail):
+        self.cfg, self.secrets, self.chat, self.term, self.bbs = cfg, secrets_, chat, term, bbs
         self.streams = {"/api/chat/stream": chat, "/api/term/stream": term}
         # Changes whenever the web files change, so an open page knows to reload itself.
         self.ui_version = hashlib.sha1(b"".join(
@@ -172,6 +173,11 @@ class App:
         if req.path.startswith("/api/"):
             if not self._authed(req):
                 return Response.json({"error": "login required"}, 401)
+            if req.path.startswith("/api/bbs/"):
+                try:
+                    return await self._bbs(req)
+                except BBSError as e:
+                    return Response.json({"error": str(e)}, 502)
             return await self._api(req)
         if req.method != "GET":
             return Response.json({"error": "method not allowed"}, 405)
@@ -204,6 +210,30 @@ class App:
         if req.path == "/api/term/send":
             err = await self.term.send(str(req.json().get("text", "")))
             return Response.json({"ok": not err, "error": err})
+        return Response.json({"error": "not found"}, 404)
+
+    async def _bbs(self, req: Request) -> Response:
+        q = {k: v[0] for k, v in parse_qs(req.query).items()}
+        if req.method == "GET":
+            if req.path == "/api/bbs/list":
+                return Response.json({"messages": await self.bbs.list(q.get("view", "all"))})
+            num = _int(q.get("n"))
+            if req.path == "/api/bbs/msg" and num:
+                return Response.json(await self.bbs.read(num))
+            if req.path == "/api/bbs/replyform" and num:
+                return Response.json(await self.bbs.reply_form(num))
+        elif req.method == "POST":
+            body = req.json()
+            if req.path == "/api/bbs/kill" and _int(body.get("num")):
+                await self.bbs.kill(_int(body["num"]))
+                return Response.json({"ok": True})
+            if req.path == "/api/bbs/forward":
+                return Response.json({"started": await self.bbs.forward_now()})
+            if req.path == "/api/bbs/send":
+                await self.bbs.send(str(body.get("to", "")), str(body.get("subject", "")),
+                                    str(body.get("body", "")), str(body.get("type", "P")),
+                                    str(body.get("bid", "")))
+                return Response.json({"ok": True})
         return Response.json({"error": "not found"}, 404)
 
     def _static(self, path: str) -> Response:
@@ -247,6 +277,14 @@ class App:
     def _sse(ev: dict) -> bytes:
         idline = f"id: {ev['id']}\n" if "id" in ev else ""
         return f"{idline}data: {json.dumps(ev)}\n\n".encode()
+
+
+def _int(v) -> int:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return 0
+    return n if n > 0 else 0
 
 
 class _BodyTooLarge(Exception):

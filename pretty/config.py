@@ -20,6 +20,7 @@ class Config:
     telnet_port: int = 8010            # bpq32.cfg TCPPORT
     http_port: int = 7777              # bpq32.cfg HTTPPORT
     chat_command: str = "CHAT"         # node command that enters chat (APPLICATION name)
+    bbs_command: str = "BBS"           # node command that enters the BBS
     listen_host: str = "0.0.0.0"       # where pretty's web UI listens
     listen_port: int = 8090
     dir: Path = field(default=DEFAULT_DIR)

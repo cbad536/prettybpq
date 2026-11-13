@@ -24,7 +24,7 @@
     <nav class="tabs">
       <button class="tab active" data-tab="chat">Chat</button>
       <button class="tab" data-tab="term">Terminal</button>
-      <button class="tab" disabled title="Coming soon">BBS</button>
+      <button class="tab" data-tab="bbs">BBS</button>
     </nav>
     <button id="logout" class="link">Log out</button>
   </header>
@@ -70,6 +70,78 @@
              placeholder="Connect to use the node" disabled>
       <button id="term-send" disabled>Send</button>
     </form>
+  </main>
+
+  <main id="bbs" class="bbs view" hidden>
+    <div class="bbs-bar">
+      <div class="views" id="bbs-views" role="tablist">
+        <button class="chip on" data-view="all">All</button>
+        <button class="chip" data-view="personal">Personal</button>
+        <button class="chip" data-view="bulls">Bulletins</button>
+        <button class="chip" data-view="nts">NTS</button>
+        <button class="chip" data-view="received">To me</button>
+        <button class="chip" data-view="sent">From me</button>
+        <button class="chip toggle" id="bbs-killed" aria-pressed="false"
+                title="Killed messages stay on the BBS until housekeeping removes them">Show killed msgs</button>
+      </div>
+      <input id="bbs-filter" type="search" placeholder="Filter" aria-label="Filter messages">
+      <button id="bbs-refresh" class="secondary">Refresh</button>
+      <button id="bbs-forward" class="secondary"
+              title="Start forwarding now to every partner BBS that has mail waiting">Forward now</button>
+      <button id="bbs-compose">Compose</button>
+    </div>
+    <p id="bbs-status" class="bbs-status" hidden></p>
+    <div class="bbs-split">
+      <div class="bbs-list" id="bbs-list-wrap">
+        <table class="msgs">
+          <thead><tr><th>#</th><th>Date</th><th title="Type and status">T/S</th>
+            <th>From</th><th>To</th><th>Subject</th><th class="num">Size</th></tr></thead>
+          <tbody id="bbs-rows"></tbody>
+        </table>
+        <p id="bbs-empty" class="empty" hidden>No messages.</p>
+      </div>
+
+      <section class="pane" id="pane-empty">
+        <p class="empty">Pick a message to read it, or Compose a new one.</p>
+      </section>
+
+      <section class="pane" id="pane-read" hidden>
+        <div class="pane-bar">
+          <button id="read-reply">Reply</button>
+          <button id="read-kill" class="secondary danger">Kill</button>
+          <span id="kill-confirm" class="confirm" hidden>
+            Kill message <b id="kill-num"></b>? This removes it from the BBS.
+            <button id="kill-yes" class="danger-solid">Kill it</button>
+            <button id="kill-no" class="secondary">Keep</button>
+          </span>
+        </div>
+        <dl class="hdrs" id="read-hdrs"></dl>
+        <pre class="body" id="read-body"></pre>
+      </section>
+
+      <section class="pane" id="pane-compose" hidden>
+        <form id="compose" class="compose">
+          <h2 id="compose-title">New message</h2>
+          <label>To <input id="c-to" required autocomplete="off" spellcheck="false"
+                 placeholder="CALL or CALL@BBS, e.g. N4SD@N4SD"></label>
+          <label>Subject <input id="c-subj" required maxlength="60" autocomplete="off"></label>
+          <div class="row">
+            <label>Type <select id="c-type">
+              <option value="P">P – personal</option>
+              <option value="B">B – bulletin</option>
+              <option value="T">T – NTS traffic</option></select></label>
+            <label>BID <input id="c-bid" maxlength="12" placeholder="optional" spellcheck="false"></label>
+          </div>
+          <textarea id="c-body" rows="14" spellcheck="true"></textarea>
+          <div class="pane-bar">
+            <button id="c-send" type="submit">Send</button>
+            <button id="c-cancel" type="button" class="secondary">Cancel</button>
+            <span id="c-status" class="status"></span>
+          </div>
+          <p class="hint">Mail to other BBSes goes out by radio at the next forwarding session.</p>
+        </form>
+      </section>
+    </div>
   </main>
 </div>
 
