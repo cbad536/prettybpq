@@ -7,6 +7,18 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
 - An HTML chat window (BPQ chat).
 - BBS access (read, write and send mail) from the browser.
 
+## Design rules (from the user, 2026-11-13)
+- Publishable: other stations will install it with their own callsign and settings. Nothing
+  station-specific (KO4SSA, ports, paths, passwords) is hardcoded; it all comes from pretty's own config.
+  The KO4SSA details below describe this dev machine only.
+- Never modify BPQ code, and never do anything that could crash or destabilise BPQ.
+- Talk to BPQ only through its own interfaces: the web/HTTP pages (port 7777 here) and telnet (8010 here).
+- The chat, terminal, message and BBS windows are read/use only: they never change BPQ config files.
+- The single exception is a **Quickstart** feature for setting up a new station, which writes BPQ config
+  files (bpq32.cfg, linmail.cfg, chatconfig.cfg). It must say very clearly, before anything is written,
+  which files it will change and how (show a diff), require explicit confirmation, and back up the
+  originals first. Config writing belongs in that one isolated module only.
+
 ## The node it talks to (state on 2026-11-13)
 - This machine IS the live KO4SSA node now; it replaced the TARPN pi (192.168.1.249), which is
   switched off. Same calls: node KO4SSA-2 (alias KO4SSA), BBS KO4SSA-1 (VBBB2), chat KO4SSA-9 (ZSSA09).
