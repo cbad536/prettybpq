@@ -275,6 +275,7 @@ async function bbsLoad(quiet) {
   bbsMessages = data.messages;
   bbsLoaded = true;
   bbsRender();
+  $("bbs-updated").textContent = "updated " + timeFmt.format(new Date());
 }
 
 function bbsRender() {
@@ -419,7 +420,12 @@ $("bbs-forward").addEventListener("click", async () => {
       ". Messages show F (forwarded) once sent; Refresh to check.");
   } finally { $("bbs-forward").disabled = false; }
 });
-$("bbs-refresh").addEventListener("click", () => bbsLoad());
+$("bbs-refresh").addEventListener("click", async () => {
+  const b = $("bbs-refresh");
+  b.disabled = true; b.textContent = "Refreshing…";
+  try { await bbsLoad(true); if (bbsSelected) await bbsOpen(bbsSelected); }
+  finally { b.disabled = false; b.textContent = "Refresh"; }
+});
 
 // ---- start ------------------------------------------------------------------------------
 let uiVersion = null;

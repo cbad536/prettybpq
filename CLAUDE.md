@@ -46,6 +46,11 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
   plus bpq-usb.sh on the NAS). Not part of this project.
 - Partners: N4SD (BBS VBBBS:N4SD-11, reached with "C 1 N4SD-2|C VBBBS"), K4VBX (often off the air),
   N3MEL routes via N4SD.
+- Temporary since 2026-11-13 (user's request): K4VBX's direct script "c 1 k4vbx-2" never connects from
+  here (port 1 only reaches N4SD-2), so K4VBX forwarding is disabled (Enabled/Reverse off, To/At calls
+  cleared) and N4SD's At calls gained K4VBX: mail @K4VBX goes via N4SD. Changed through Mail Mgmt
+  (/Mail/FWD), not by editing the file. Original: ~/bpq/linmail.cfg.bak-2026-11-13. To undo, on the
+  FWD page set K4VBX To=K4VBX, At=K4VBX, tick Enable Forwarding + Reverse; remove K4VBX from N4SD At.
 - ~/bpq-tests/connect_test.py "CMD:secs" … logs in to the node over telnet and runs commands — handy
   for exploring the node/BBS/chat text interfaces.
 

@@ -122,6 +122,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .chip.toggle { border-style: dashed; }
 .chip.toggle.on { background: color-mix(in srgb, var(--bad) 15%, transparent);
                   color: var(--bad); border-color: var(--bad); border-style: solid; }
+.updated { color: var(--muted); font-size: .8rem; white-space: nowrap; }
 .bbs-status { margin: 0; padding: .45rem 16px; font-size: .9rem; border-bottom: 1px solid var(--line);
               background: var(--own); }
 .bbs-status.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
