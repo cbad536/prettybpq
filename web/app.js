@@ -307,7 +307,7 @@ $("bbs-rows").addEventListener("click", (e) => {
 async function bbsOpen(num) {
   bbsSelected = num;
   for (const tr of $("bbs-rows").children) tr.classList.toggle("sel", Number(tr.dataset.num) === num);
-  $("kill-confirm").hidden = true; $("read-kill").hidden = false;
+  closeKill(); setKillMenu(false);
   bbsShowPane("read");
   $("read-hdrs").replaceChildren();
   $("read-files").replaceChildren(); $("read-files").hidden = true;
@@ -337,24 +337,81 @@ async function bbsOpen(num) {
   if (row && row.status === "N") bbsLoad(true);     // BPQ may now show it as read
 }
 
-// kill, with an inline confirmation
-$("read-kill").addEventListener("click", () => {
-  $("kill-num").textContent = "#" + bbsSelected;
-  $("kill-confirm").hidden = false; $("read-kill").hidden = true;
+// kill: this message, or a group from the list as shown, always with an inline confirmation
+const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9,
+                 Nov: 10, Dec: 11 };
+function msgDate(m) {              // BPQ lists "13-Nov" (UTC), no year: assume the last 12 months
+  const [d, mon] = m.date.split("-");
+  const now = new Date();
+  let y = now.getUTCFullYear();
+  if (MONTHS[mon] > now.getUTCMonth()) y -= 1;
+  return Date.UTC(y, MONTHS[mon], Number(d));
+}
+function shownMessages() {         // exactly what the list shows now: view, filter, killed toggle
+  const shown = new Set([...$("bbs-rows").children].map(tr => Number(tr.dataset.num)));
+  return bbsMessages.filter(m => shown.has(m.num) && m.status !== "K");
+}
+const mycallBase = () => ($("station").textContent || "").toUpperCase();
+let killTargets = [];
+
+function setKillMenu(open) {
+  $("kill-menu").hidden = !open;
+  $("kill-more").setAttribute("aria-expanded", open);
+}
+function askKill(kind) {
+  setKillMenu(false);
+  const me = mycallBase();
+  let list, what;
+  if (kind === "one") { list = bbsMessages.filter(m => m.num === bbsSelected); what = `message #${bbsSelected}`; }
+  else if (kind === "from") { list = shownMessages().filter(m => m.from.split("-")[0] === me); what = `from ${me}`; }
+  else if (kind === "to") { list = shownMessages().filter(m => m.to.split("-")[0] === me); what = `to ${me}`; }
+  else {
+    const now = new Date();
+    const cutoff = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 86400e3;
+    list = shownMessages().filter(m => msgDate(m) < cutoff);
+    what = "older than 1 day";
+  }
+  if (kind === "one" && !list.length) list = [{ num: bbsSelected }];
+  killTargets = list.map(m => m.num);
+  if (!killTargets.length) {
+    $("kill-text").textContent = `No messages ${what} in this list.`;
+    $("kill-yes").hidden = true;
+  } else {
+    const unsent = list.filter(m => m.status === "$" ||
+      (m.status === "N" && m.type !== "B" && m.to.split("-")[0] !== me)).length;
+    $("kill-text").textContent = (kind === "one" ? `Kill ${what}?` :
+      `Kill ${killTargets.length} message${killTargets.length > 1 ? "s" : ""} ${what} in this list?`) +
+      (unsent ? ` ${unsent} may not have been forwarded yet; killing stops that.` : "") +
+      " This removes them from the BBS.";
+    $("kill-yes").textContent = killTargets.length > 1 ? `Kill ${killTargets.length}` : "Kill it";
+    $("kill-yes").hidden = false;
+  }
+  $("kill-confirm").hidden = false; $("kill-split").hidden = true;
+}
+function closeKill() { $("kill-confirm").hidden = true; $("kill-split").hidden = false; killTargets = []; }
+
+$("read-kill").addEventListener("click", () => askKill("one"));
+$("kill-more").addEventListener("click", (e) => {
+  e.stopPropagation();
+  setKillMenu($("kill-menu").hidden);
 });
-$("kill-no").addEventListener("click", () => {
-  $("kill-confirm").hidden = true; $("read-kill").hidden = false;
-});
+for (const item of document.querySelectorAll("#kill-menu [data-kill]"))
+  item.addEventListener("click", () => askKill(item.dataset.kill));
+document.addEventListener("click", (e) => { if (!e.target.closest("#kill-split")) setKillMenu(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") setKillMenu(false); });
+$("kill-no").addEventListener("click", closeKill);
 $("kill-yes").addEventListener("click", async () => {
-  const num = bbsSelected;
+  const nums = killTargets.slice();
+  if (!nums.length) return closeKill();
   $("kill-yes").disabled = true;
+  $("kill-text").textContent = `Killing ${nums.length}…`;
   try {
-    const { status, data } = await api("/api/bbs/kill", { num });
-    if (status !== 200) { $("read-body").textContent = data.error || "Kill failed."; return; }
-    bbsSelected = null;
-    bbsShowPane("empty");
+    const { status, data } = await api("/api/bbs/kill", { nums });
+    if (status !== 200) { bbsStatus(data.error || "Kill failed.", true); return; }
+    if (nums.length > 1) bbsStatus(`Killed ${data.killed} messages.`);
+    if (nums.includes(bbsSelected)) { bbsSelected = null; bbsShowPane("empty"); }
     await bbsLoad(true);
-  } finally { $("kill-yes").disabled = false; $("kill-confirm").hidden = true; $("read-kill").hidden = false; }
+  } finally { $("kill-yes").disabled = false; closeKill(); }
 });
 
 // compose and reply

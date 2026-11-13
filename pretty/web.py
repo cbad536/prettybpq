@@ -231,9 +231,14 @@ class App:
                 return Response.json(await self.bbs.reply_form(num))
         elif req.method == "POST":
             body = req.json()
-            if req.path == "/api/bbs/kill" and _int(body.get("num")):
-                await self.bbs.kill(_int(body["num"]))
-                return Response.json({"ok": True})
+            if req.path == "/api/bbs/kill":
+                nums = body.get("nums") if isinstance(body.get("nums"), list) else [body.get("num")]
+                nums = [n for n in map(_int, nums) if n][:1000]
+                if not nums:
+                    return Response.json({"error": "no messages given"}, 400)
+                for n in nums:                    # one at a time, like a person clicking Kill
+                    await self.bbs.kill(n)
+                return Response.json({"ok": True, "killed": len(nums)})
             if req.path == "/api/bbs/forward":
                 return Response.json({"started": await self.bbs.forward_now()})
             if req.path == "/api/bbs/send":

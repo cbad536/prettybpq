@@ -109,9 +109,21 @@
       <section class="pane" id="pane-read" hidden>
         <div class="pane-bar">
           <button id="read-reply">Reply</button>
-          <button id="read-kill" class="secondary danger">Kill</button>
+          <span class="split" id="kill-split">
+            <button id="read-kill" class="secondary danger">Kill</button>
+            <button id="kill-more" class="secondary danger" aria-haspopup="menu"
+                    aria-expanded="false" aria-label="More kill options">▾</button>
+            <div id="kill-menu" class="menu" role="menu" hidden>
+              <button role="menuitem" data-kill="one">Kill this message</button>
+              <button role="menuitem" data-kill="from">Kill all from me</button>
+              <button role="menuitem" data-kill="to">Kill all to me</button>
+              <button role="menuitem" data-kill="old">Kill all older than 1 day</button>
+              <p class="menu-note">“All” means the messages in the list as shown now
+                (view and filter).</p>
+            </div>
+          </span>
           <span id="kill-confirm" class="confirm" hidden>
-            Kill message <b id="kill-num"></b>? This removes it from the BBS.
+            <span id="kill-text"></span>
             <button id="kill-yes" class="danger-solid">Kill it</button>
             <button id="kill-no" class="secondary">Keep</button>
           </span>
