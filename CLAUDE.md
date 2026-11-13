@@ -17,6 +17,8 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
   terminal, message and BBS windows don't write config. But anything the user types by hand
   (e.g. in the Terminal: REBOOT, TXDELAY 1 50, ...) is sent as-is, unfiltered: it's their node,
   and they may change or even break it (user, 2026-11-13).
+- BPQ is the single source of truth for station info (chat name/QTH, BBS user details, ...): pretty
+  reads it from BPQ (e.g. chat /U) and doesn't keep its own copy, so the two always agree.
 - Pretty stores the station's BPQ login (callsign + password) so it can log in to WebMail (send mail),
   the mail admin pages (/Mail) and telnet (terminal). It lives in pretty's own secrets file outside the
   repo, mode 600, gitignored. It is used server-side only: never sent to the browser, never logged,
