@@ -206,7 +206,7 @@ class ChatService:
 
     def _handle_line(self, line: str) -> bool:
         """Parse one line from the chat server. Returns True if we've left chat."""
-        # Some chat clients (e.g. TARPN Home) send HTML-escaped text: don&#x27;t -> don't.
+        # Some chat clients send HTML-escaped text: don&#x27;t -> don't.
         line = html.unescape(line).rstrip()
         if self._users_block is not None:               # inside a /U listing
             m = USER_RE.match(line.strip())

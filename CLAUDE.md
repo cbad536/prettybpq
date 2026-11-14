@@ -44,7 +44,7 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
   the full files (or a diff) only on request ("d"). Config writing belongs in that one isolated module only.
 
 ## The node it talks to (state on 2026-11-13)
-- This machine IS the live KO4SSA node now; it replaced the TARPN pi (192.168.1.249), which is
+- This machine IS the live KO4SSA node now; it replaced the old pi (192.168.1.249), which is
   switched off. Same calls: node KO4SSA-2 (alias KO4SSA), BBS KO4SSA-1 (VBBB2), chat KO4SSA-9 (ZSSA09).
   Never put the pi and this machine on the air at the same time.
 - linbpq 6.0.26.1, **32-bit build**, in ~/bpq (~/bpq/linbpq; the 64-bit build is ~/bpq/linbpq64, not
@@ -84,9 +84,6 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
   after every JS change, before telling the user to reload. pretty itself needs only Python 3.11+.
 - Screenshots from the user land in ~/screenshots: the Samba guest share smb://bpq.local/screenshots
   (writable, files owned by user), or scp.
-
-## Reference screenshots (2026-11-12)
-The three "Screenshot 2026-11-12 at 8.07/8.08 PM.png" files in ~/screenshots show the TARPN Home app (V2.4) on the pi, http://192.168.1.249:8085: the Chat tab (log, chatters list, Join/Leave, needs a SWITCH toggle on first), the Node tab (raw node terminal) and the BBS tab (message table with Compose/Refresh/Kill/Reply/Forward/Print and a content pane). This is the old UI the new one should improve on.
 
 ## GitHub
 - Private repo https://github.com/cbad536/prettybpq, remote `origin` = git@github-prettybpq:cbad536/prettybpq.git.

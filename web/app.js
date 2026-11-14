@@ -208,7 +208,7 @@ function showUsers(users) {
   }
 }
 
-// TARPN Home clients post automatic status lines like "V2.4 > $TH:IDL11-13-2026 11:05".
+// Some chat clients post automatic status lines like "V2.4 > $TH:IDL11-13-2026 11:05".
 const STATUS_PING_RE = /^V[\d.]+ > \$TH:/;
 // Chat tones only when a conversation starts: a message from someone else after at least
 // five minutes with no messages (anyone's, including mine; status lines don't count).
