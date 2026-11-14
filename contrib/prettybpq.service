@@ -1,0 +1,17 @@
+# systemd unit for prettybpq. install.sh fills in @USER@, @DIR@ and @PYTHON@ and installs it as
+# /etc/systemd/system/prettybpq.service. To do it by hand, replace those three and copy it there.
+[Unit]
+Description=prettybpq web UI for the BPQ node
+After=network-online.target linbpq.service
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=@PYTHON@ -m pretty
+Restart=on-failure
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

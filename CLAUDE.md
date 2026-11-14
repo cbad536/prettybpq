@@ -6,6 +6,9 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
 ## Goals (from the user, 2026-11-12)
 - An HTML chat window (BPQ chat).
 - BBS access (read, write and send mail) from the browser.
+- (2026-11-14) Easy to add on top of an already configured BPQ: a short series of terminal commands
+  (clone, cd, ./install.sh; see README.md) downloads pretty, puts the files in place, reads bpq32.cfg
+  (read-only) for the callsign, ports and the BPQ login, and installs the systemd service.
 
 ## Design rules (from the user, 2026-11-13)
 - Publishable: other stations will install it with their own callsign and settings. Nothing
@@ -13,6 +16,8 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
   The KO4SSA details below describe this dev machine only.
 - Never modify BPQ code, and never do anything that could crash or destabilise BPQ.
 - Talk to BPQ only through its own interfaces: the web/HTTP pages (port 7777 here) and telnet (8010 here).
+  The one exception is `pretty setup` (pretty/bpqcfg.py), which reads bpq32.cfg, chatconfig.cfg and
+  linmail.cfg, read-only, to fill in pretty's settings (user, 2026-11-14).
 - pretty is hands-off: it never changes BPQ config files or node settings on its own. The chat,
   terminal, message and BBS windows don't write config. But anything the user types by hand
   (e.g. in the Terminal: REBOOT, TXDELAY 1 50, ...) is sent as-is, unfiltered: it's their node,
@@ -51,6 +56,8 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
   cleared) and N4SD's At calls gained K4VBX: mail @K4VBX goes via N4SD. Changed through Mail Mgmt
   (/Mail/FWD), not by editing the file. Original: ~/bpq/linmail.cfg.bak-2026-11-13. To undo, on the
   FWD page set K4VBX To=K4VBX, At=K4VBX, tick Enable Forwarding + Reverse; remove K4VBX from N4SD At.
+  2026-11-14 (user's request): K4VBX's bulletin HRoutes (was USA.NOAM) cleared too, so no bulletins
+  queue for K4VBX (backup ~/bpq/linmail.cfg.bak-2026-11-14). To undo, set it back to USA.NOAM.
 - ~/bpq-tests/connect_test.py "CMD:secs" … logs in to the node over telnet and runs commands — handy
   for exploring the node/BBS/chat text interfaces.
 
