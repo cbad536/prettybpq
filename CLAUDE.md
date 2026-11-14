@@ -9,6 +9,11 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
 - (2026-11-14) Easy to add on top of an already configured BPQ: a short series of terminal commands
   (clone, cd, ./install.sh; see README.md) downloads pretty, puts the files in place, reads bpq32.cfg
   (read-only) for the callsign, ports and the BPQ login, and installs the systemd service.
+- (2026-11-14) install.sh menu: 1) add pretty to an existing BPQ, 2) install BPQ (linbpq download
+  for the CPU, linbpq service) + pretty, 3) also a basic setup (pretty/quickstart.py): asks callsign,
+  BPQ password, pretty password, neighbor call (no SSID = -2), TNC; forwarding "C 1 NEIGHBOR-2|BBS".
+  Test it here only in scratch folders with other ports (BPQ_DIR, BPQ_PORTS, RADIO_DEVICE=a fake path,
+  PRETTYBPQ_HOME); never with the real TNC or the live node's dir/service.
 
 ## Design rules (from the user, 2026-11-13)
 - Publishable: other stations will install it with their own callsign and settings. Nothing

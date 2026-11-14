@@ -1,0 +1,389 @@
+"""Quickstart: a basic BPQ setup for a new station, plus pretty's own settings.
+
+This is the ONLY part of pretty that writes BPQ config files (bpq32.cfg, linmail.cfg,
+chatconfig.cfg). Before anything is written it shows exactly which files change and how (a diff,
+with passwords masked), asks for an explicit "yes", and copies the originals to a dated backup
+folder. Nothing else in pretty writes BPQ config.
+
+What it sets up: node CALL-2, BBS CALL-1, chat CALL-9, a KISS serial TNC on port 1, telnet/web
+access with one SYSOP login, and mail forwarding with one neighbor BBS over port 1.
+"""
+import difflib
+import getpass
+import re
+import shutil
+import sys
+import time
+from pathlib import Path
+
+from .bpqcfg import read_bpq
+from .config import Secrets, load_config, write_config
+from .web import hash_password
+
+CALL_RE = re.compile(r"^[A-Z0-9]{1,2}[0-9][A-Z0-9]{1,4}$")          # base callsign, no SSID
+CALL_SSID_RE = re.compile(r"^([A-Z0-9]{1,2}[0-9][A-Z0-9]{1,4})(?:-([0-9]|1[0-5]))?$")
+NEIGHBOR_DEFAULT_SSID = 2                     # neighbors' nodes are CALL-2, like ours
+FILES = ("bpq32.cfg", "linmail.cfg", "chatconfig.cfg")
+BBS_APPL, CHAT_APPL = 3, 2
+
+
+# ---- questions ----------------------------------------------------------------------------
+def ask(prompt, default=None):
+    suffix = f" [{default}]" if default not in (None, "") else ""
+    got = input(f"{prompt}{suffix}: ").strip()
+    return got or (default if default is not None else "")
+
+
+def ask_password(prompt):
+    while True:
+        pw = getpass.getpass(prompt + ": ")
+        if not pw:
+            print("Type a password (any length).")
+            continue
+        if any(c in pw for c in ",;|^\"\\") or pw != pw.strip():
+            print("Please don't use , ; | ^ \" \\ or leading/trailing spaces (BPQ's files use them).")
+            continue
+        if getpass.getpass("Again: ") == pw:
+            return pw
+        print("They didn't match.")
+
+
+def ask_callsign():
+    while True:
+        c = ask("Your callsign (no SSID, e.g. N0CALL)").upper()
+        if CALL_RE.match(c):
+            return c
+        print("That doesn't look like a callsign without an SSID.")
+
+
+def ask_neighbor(mycall):
+    while True:
+        n = ask(f"Your neighbor's callsign, the station you forward mail to "
+                f"(no SSID means -{NEIGHBOR_DEFAULT_SSID})").upper()
+        m = CALL_SSID_RE.match(n)
+        if not m:
+            print("That doesn't look like a callsign (e.g. N4SD or N4SD-2).")
+            continue
+        if m.group(1) == mycall:
+            print("That's your own callsign; give your neighbor's.")
+            continue
+        ssid = int(m.group(2)) if m.group(2) is not None else NEIGHBOR_DEFAULT_SSID
+        return m.group(1), ssid
+
+
+def serial_devices():
+    d = Path("/dev/serial/by-id")
+    return sorted(str(p) for p in d.iterdir()) if d.is_dir() else []
+
+
+def ask_radio_device():
+    devs = serial_devices()
+    print("\nThe KISS TNC for radio port 1 (e.g. a NinoTNC on USB).")
+    if not devs:
+        print("No USB serial devices found in /dev/serial/by-id (is the TNC plugged in?).")
+        return ask("TNC serial device", "/dev/ttyUSB0")
+    for i, d in enumerate(devs, 1):
+        print(f"  {i}) {d}")
+    while True:
+        got = ask("Which one? (number, or a device path)", "1")
+        if got.isdigit() and 1 <= int(got) <= len(devs):
+            return devs[int(got) - 1]
+        if got.startswith("/"):
+            return got
+        print("Type a number from the list or a /dev path.")
+
+
+# ---- the files ----------------------------------------------------------------------------
+def alias(prefix, call):
+    """A node alias of at most 6 characters, e.g. BBS + the end of the callsign."""
+    return (prefix + call[-(6 - len(prefix)):]) if prefix else call[:6]
+
+
+def make_bpq32(s):
+    call, nb = s["call"], s["neighbor"]
+    return f"""; bpq32.cfg for {call}, written by prettybpq quickstart on {s['date']}.
+; Node {call}-2, BBS {call}-1, chat {call}-9. Edit freely: pretty doesn't change this file again
+; unless you run quickstart again (which shows a diff and backs up first).
+
+SIMPLE                          ; sensible defaults for everything not set below
+NODECALL={call}-2
+NODEALIAS={alias('', call)}
+LOCATOR=NONE                    ; set your grid square to appear on the BPQ node map
+BBS=1
+NODE=1
+LINMAIL                         ; run the BBS
+LINCHAT                         ; run chat
+
+IDMSG:
+{call}-2 packet node
+***
+
+BTEXT:
+{call}-2 {alias('', call)} packet node
+***
+
+INFOMSG:
+Packet node {call}-2, operator {call}. BBS {call}-1, chat {call}-9.
+***
+
+CTEXT:
+{call}-2 node. BBS, CHAT, CONNECT, NODES, PORTS, MHEARD, BYE
+***
+FULL_CTEXT=1
+
+; ---- Radio: one KISS TNC (NinoTNC or similar) ---------------------------------------------
+PORT
+ PORTNUM=1
+ ID=Radio link
+ TYPE=ASYNC
+ PROTOCOL=KISS
+ COMPORT={s['device']}
+ SPEED=57600
+ CHANNEL=A
+ FULLDUP=0
+ PERSIST=205
+ SLOTTIME=50
+ TXTAIL=1
+ QUALITY=192
+ MINQUAL=50
+ MAXFRAME=1
+ FRACK=9000
+ RESPTIME=40
+ RETRIES=20
+ PACLEN=136
+ENDPORT
+
+; ---- Telnet and web access (pretty uses these) --------------------------------------------
+PORT
+ PORTNUM=32
+ ID=Telnet
+ DRIVER=Telnet
+ CONFIG
+ DisconnectOnClose=1
+ TCPPORT={s['telnet_port']}
+ FBBPORT={s['fbb_port']}
+ HTTPPORT={s['http_port']}
+ LOGINPROMPT=user:
+ PASSWORDPROMPT=password:
+ MAXSESSIONS=10
+ USER={call.lower()},{s['password']},{call},,SYSOP
+ENDPORT
+
+; ---- Applications ------------------------------------------------------------------------
+APPLICATION {CHAT_APPL},CHAT,,{call}-9,{alias('CHT', call)},255
+APPLICATION {BBS_APPL},BBS,,{call}-1,{alias('BBS', call)},255
+"""
+
+
+STATS = ",".join([""] * 26)
+
+
+def make_linmail(s):
+    call, nb, nbssid = s["call"], s["neighbor"], s["neighbor_ssid"]
+    ha = s["hroute"]
+    return f"""main :
+{{
+  Streams = 10;
+  BBSApplNum = {BBS_APPL};
+  BBSName = "{call}";
+  SYSOPCall = "{call}";
+  H-Route = "{ha}";
+  AMPRDomain = "";
+  EnableUI = 0;
+  RefuseBulls = 0;
+  OnlyKnown = 0;
+  SendSYStoSYSOPCall = 1;
+  SendBBStoSYSOPCall = 0;
+  DontHoldNewUsers = 1;
+  DefaultNoWINLINK = 1;
+  AllowAnon = 0;
+  SMTPPort = 0;
+  POP3Port = 0;
+  NNTPPort = 0;
+  Log_BBS = 1;
+  Log_TCP = 1;
+  WelcomeMsg = "Hello $I. Latest Message is $L, Last listed is $Z\\r\\n";
+  NewUserWelcomeMsg = "Hello $I. Latest Message is $L, Last listed is $Z\\r\\n";
+  ExpertWelcomeMsg = "$x unread\\r\\n";
+  Prompt = "de {call}>\\r\\n";
+  NewUserPrompt = "de {call}>\\r\\n";
+  ExpertPrompt = "de {call}>\\r\\n";
+  SignoffMsg = "";
+  MaxTXSize = 99999;
+  MaxRXSize = 99999;
+  WarnNoRoute = 1;
+  Localtime = 0;
+}};
+BBSForwarding :
+{{
+  {nb} :
+  {{
+    TOCalls = "{nb}";
+    ConnectScript = "C 1 {nb}-{nbssid}|BBS";
+    ATCalls = "{nb}";
+    HRoutes = "{ha}";
+    HRoutesP = "{ha}";
+    FWDTimes = "0000-2359";
+    Enabled = 1;
+    RequestReverse = 1;
+    AllowBlocked = 1;
+    AllowCompressed = 1;
+    UseB1Protocol = 1;
+    UseB2Protocol = 1;
+    SendCTRLZ = 0;
+    FWDPersonalsOnly = 0;
+    FWDNewImmediately = 1;
+    FwdInterval = 3600;
+    RevFWDInterval = 3600;
+    MaxFBBBlock = 10000;
+    ConTimeout = 120;
+    BBSHA = "{nb}.{ha}";
+  }};
+}};
+Housekeeping :
+{{
+  MaxMsgno = 9999;
+  BidLifetime = 60;
+  MaxAge = 30;
+  LogLifetime = 7;
+  MaintInterval = 24;
+  UserLifetime = 0;
+  MaintTime = 0;
+  PR = 30.0;
+  PUR = 30.0;
+  PF = 30.0;
+  PNF = 30.0;
+  BF = 30;
+  BNF = 30;
+  NTSD = 30;
+  NTSF = 30;
+  NTSU = 30;
+  SuppressMaintEmail = 1;
+  SendNonDeliveryMsgs = 1;
+}};
+BBSUsers :
+{{
+  {call} = "{call}^^{call}.{ha}^^{s['password']}^^^0^8^0^0^0^0^0^{STATS}^{STATS}";
+  {nb} = "{nb}^^{nb}.{ha}^^^^^0^131088^0^1^0^0^0^{STATS}^{STATS}";
+}};
+"""
+
+
+def make_chatconfig(s):
+    return f"""Chat :
+{{
+  ApplNum = {CHAT_APPL};
+  MaxStreams = 20;
+  reportChatEvents = 0;
+  chatPaclen = 236;
+  OtherChatNodes = "";
+  ChatWelcomeMsg = "Welcome to {s['call']} chat. /help for commands.";
+  MapPosition = "";
+  MapPopup = "";
+  PopupMode = 0;
+}};
+"""
+
+
+USER_PW_RE = re.compile(r"^(\s*USER\s*=\s*[^,]*,)([^,]*)", re.M | re.I)
+BBSUSER_PW_RE = re.compile(r'^(\s*[A-Z0-9]+\s*=\s*"(?:[^"^]*\^){4})([^"^]*)', re.M)
+BBSUSER_CMS_RE = re.compile(r'^(\s*[A-Z0-9]+\s*=\s*"(?:[^"^]*\^){6})([^"^]*)', re.M)  # CMS password
+CFG_PW_RE = re.compile(r"^(\s*(?:PASSWORD|\w*Pass)\s*=\s*\"?)([^\";\s]*)", re.M | re.I)
+
+
+def mask(text):
+    """Hide passwords (USER= lines, BBS user records, PASSWORD= / ...Pass fields) for display."""
+    for rx in (USER_PW_RE, BBSUSER_PW_RE, BBSUSER_CMS_RE, CFG_PW_RE):
+        text = rx.sub(lambda m: m.group(1) + ("********" if m.group(2) else ""), text)
+    return text
+
+
+# ---- main -----------------------------------------------------------------------------------
+def run(bpq_dir: Path, pretty_dir: Path, device=None, ports=(8010, 8011, 7777), yes=False):
+    bpq_dir = bpq_dir.expanduser()
+    print(f"""
+Basic BPQ setup for a new station. It writes these BPQ files in {bpq_dir}:
+  bpq32.cfg (node), linmail.cfg (BBS) and chatconfig.cfg (chat),
+plus pretty's own settings. You'll see every change before anything is written, and any
+existing file is backed up first.
+""")
+    s = {"date": time.strftime("%Y-%m-%d"), "telnet_port": ports[0], "fbb_port": ports[1],
+         "http_port": ports[2], "hroute": "USA.NOAM"}
+    s["call"] = ask_callsign()
+    print(f"\nThe BPQ login ({s['call'].lower()}, SYSOP): used for telnet, the web pages and the BBS.")
+    s["password"] = ask_password("Password for BPQ")
+    print("\npretty's web page has its own login.")
+    ui_password = ask_password("Password for pretty's web page")
+    print()
+    s["neighbor"], s["neighbor_ssid"] = ask_neighbor(s["call"])
+    s["device"] = device or ask_radio_device()
+
+    new = {"bpq32.cfg": make_bpq32(s), "linmail.cfg": make_linmail(s),
+           "chatconfig.cfg": make_chatconfig(s)}
+    new = {k: re.sub(r" :$", " : ", v, flags=re.M) for k, v in new.items()}   # BPQ's own style
+
+    print("\n" + "=" * 78)
+    print(f"Summary: node {s['call']}-2, BBS {s['call']}-1, chat {s['call']}-9; radio port 1 on")
+    print(f"{s['device']}; mail forwarding to {s['neighbor']} by \"C 1 {s['neighbor']}-"
+          f"{s['neighbor_ssid']}\" then \"BBS\"; BPQ telnet {ports[0]}, web {ports[2]}.")
+    print("=" * 78)
+    for name, text in new.items():
+        path = bpq_dir / name
+        if path.exists():
+            old = path.read_text(errors="replace")
+            if old == text:
+                print(f"\n{path}: unchanged")
+                continue
+            print(f"\n{path} will be CHANGED (the old file is backed up first):")
+            diff = list(difflib.unified_diff(mask(old).splitlines(), mask(text).splitlines(),
+                                             str(path) + " (now)", str(path) + " (new)",
+                                             lineterm="", n=1))
+            print("\n".join(diff) if diff else "  (only passwords change)")
+        else:
+            print(f"\n{path} will be CREATED:")
+            print("\n".join("  " + line for line in mask(text).splitlines()))
+    print("\n(Passwords are shown as ******** here; the files get the real ones.)")
+    if any((bpq_dir / n).exists() for n in FILES):
+        print("\nNOTE: quickstart is for a new station. It REPLACES the existing files above, including")
+        print("the BBS's users and forwarding partners and any settings you made in BPQ's web pages.")
+        print("The old files are backed up first, so you can put them back.")
+
+    if not yes and input("\nWrite these files? Type yes to go ahead: ").strip().lower() != "yes":
+        print("Nothing written.")
+        return 1
+
+    bpq_dir.mkdir(parents=True, exist_ok=True)
+    existing = [n for n in FILES if (bpq_dir / n).exists()]
+    if existing:
+        backup = bpq_dir / f"backup-quickstart-{time.strftime('%Y%m%d-%H%M%S')}"
+        backup.mkdir()
+        for n in existing:
+            shutil.copy2(bpq_dir / n, backup / n)
+        print(f"Backed up {', '.join(existing)} to {backup}")
+    for name, text in new.items():
+        tmp = bpq_dir / (name + ".tmp")
+        tmp.write_text(text)
+        tmp.chmod(0o600)                     # these hold the BPQ password
+        tmp.replace(bpq_dir / name)
+        print(f"Wrote {bpq_dir / name}")
+
+    # pretty's own settings, read back from the bpq32.cfg just written.
+    cfg = load_config(pretty_dir)
+    secrets_ = Secrets(cfg.secrets_path)
+    info = read_bpq(bpq_dir / "bpq32.cfg")
+    cfg.bpq_host, cfg.callsign = "127.0.0.1", info.callsign
+    cfg.telnet_port, cfg.http_port = info.telnet_port, info.http_port
+    cfg.chat_command, cfg.bbs_command = info.chat_command, info.bbs_command
+    secrets_.set("bpq_user", info.user)
+    secrets_.set("bpq_password", info.password)
+    secrets_.set("ui_password", hash_password(ui_password))
+    write_config(cfg)
+    secrets_.save()
+    print(f"Saved pretty's settings in {cfg.dir}")
+    print(f"\nTell {s['neighbor']} to add {s['call']} as a forwarding partner on their BBS too "
+          f"(connect script \"C <their port> {s['call']}-2|BBS\").")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run(Path("~/bpq"), load_config().dir))

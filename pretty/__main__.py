@@ -2,10 +2,13 @@
 
   python3 -m pretty setup    read your BPQ setup (bpq32.cfg, read-only) and store pretty's settings
                              and logins in pretty's own files
+  python3 -m pretty quickstart  basic BPQ setup for a new station: writes bpq32.cfg, linmail.cfg and
+                             chatconfig.cfg after showing a diff and asking (the only command that
+                             writes BPQ files)
   python3 -m pretty check    test the BPQ telnet login
   python3 -m pretty          run the web UI
 
-Neither setup nor running pretty changes any BPQ file.
+Apart from quickstart, nothing in pretty changes any BPQ file.
 """
 import argparse
 import asyncio
@@ -177,10 +180,14 @@ async def serve(cfg, secrets_):
 
 def main():
     p = argparse.ArgumentParser(prog="prettybpq")
-    p.add_argument("command", nargs="?", default="run", choices=["run", "setup", "check"])
+    p.add_argument("command", nargs="?", default="run", choices=["run", "setup", "check", "quickstart"])
     p.add_argument("--dir", default=str(DEFAULT_DIR), help="pretty's settings directory")
     p.add_argument("--bpq", metavar="PATH", help="setup: BPQ folder or bpq32.cfg to read "
                    "(default: next to the running linbpq, then ~/bpq, ~/linbpq, /opt/linbpq, ...)")
+    p.add_argument("--bpq-dir", default="~/bpq", help="quickstart: where to write BPQ's files")
+    p.add_argument("--radio-device", help="quickstart: the TNC's serial device (default: ask)")
+    p.add_argument("--bpq-ports", default="8010,8011,7777",
+                   help="quickstart: BPQ telnet,FBB,web ports (default 8010,8011,7777)")
     p.add_argument("--yes", action="store_true",
                    help="setup: use the settings found in bpq32.cfg without asking")
     args = p.parse_args()
@@ -188,6 +195,10 @@ def main():
     from pathlib import Path
     cfg = load_config(Path(args.dir).expanduser())
     secrets_ = Secrets(cfg.secrets_path)
+    if args.command == "quickstart":
+        from .quickstart import run as quickstart
+        ports = tuple(int(x) for x in args.bpq_ports.split(","))
+        sys.exit(quickstart(Path(args.bpq_dir), cfg.dir, args.radio_device, ports))
     if args.command == "setup":
         return setup(cfg, secrets_, args.bpq, args.yes)
     if not (secrets_.get("bpq_user") and secrets_.get("bpq_password")
