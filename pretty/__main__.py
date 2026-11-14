@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import getpass
 import logging
+import re
 import sys
 
 from .bbs import WebMail
@@ -25,106 +26,96 @@ from .telnet import BPQTelnet, TelnetError
 from .web import App, hash_password
 
 
+CALL_RE = re.compile(r"[A-Z0-9]{1,2}[0-9][A-Z0-9]{1,4}")
+
+
 def ask(prompt, default):
-    got = input(f"{prompt} [{default}]: ").strip()
+    shown = f" [{default}]" if default not in (None, "") else ""
+    got = input(f"{prompt}{shown}: ").strip()
     return got or default
 
 
 def setup(cfg, secrets_, bpq_hint=None, use_found=False):
-    print(f"Setting up prettybpq in {cfg.dir}. This writes only pretty's own files;")
-    print("it does not change anything in BPQ.\n")
-    found = detect_bpq(bpq_hint)
-    if found and (use_found or not input("Use these settings? [Y/n]: ").strip().lower()
-                  .startswith("n")):
-        apply_found(cfg, secrets_, found)
+    """pretty's settings, for a BPQ that is already configured and operating (install.sh option 1).
+    Reads bpq32.cfg, if there is one, only to suggest answers. Never changes anything in BPQ."""
+    print("BPQ is already configured and operating: this adds pretty.")
+    print("BPQ's configuration will NOT be modified.\n")
+    info = find_bpq(bpq_hint)
+    print("Pretty requires the callsign, bpq password, pretty password, http port, and telnet "
+          "port\nin order to interact with BPQ.\n")
+    quiet = use_found and info is not None and info.callsign and info.password is not None
+
+    call = (info.callsign if info and info.callsign else cfg.callsign) or ""
+    while not quiet:
+        call = ask("Your callsign (no SSID)", call).upper()
+        if CALL_RE.fullmatch(call):
+            break
+        print("That doesn't look like a callsign without an SSID.")
+    cfg.callsign, cfg.bpq_host = call, cfg.bpq_host or "127.0.0.1"
+
+    user = info.user if info and info.user else call.lower()
+    if info and info.password is not None:
+        known, note = info.password, f"Enter uses the one in bpq32.cfg for {user}"
+    elif secrets_.get("bpq_password"):
+        known, note = secrets_.get("bpq_password"), "Enter keeps the current one"
     else:
-        ask_settings(cfg, secrets_, found)
+        known, note = None, ""
+    while True:
+        if quiet:
+            pw = known
+            break
+        pw = getpass.getpass(f"BPQ password ({note}): " if note else "BPQ password: ")
+        if not pw and known is not None:
+            pw = known
+            break
+        if pw and getpass.getpass("Again: ") == pw:
+            break
+        print("Type the password, the same twice.")
+    secrets_.set("bpq_user", user)
+    secrets_.set("bpq_password", pw)
+
     ask_ui_password(secrets_)
+    http = (info.http_port if info and info.http_port else cfg.http_port) or 7777
+    telnet = (info.telnet_port if info and info.telnet_port else cfg.telnet_port) or 8010
+    cfg.http_port = http if quiet else int(ask("BPQ http (web) port (bpq32.cfg HTTPPORT)", http))
+    cfg.telnet_port = telnet if quiet else int(ask("BPQ telnet port (bpq32.cfg TCPPORT)", telnet))
+    cfg.chat_command = info.chat_command if info and info.chat_command else "CHAT"
+    cfg.bbs_command = info.bbs_command if info and info.bbs_command else "BBS"
     write_config(cfg)
     secrets_.save()
-    print(f"\nSaved in {cfg.dir}.")
+    print(f"""
+Saved in {cfg.dir}:
+  Callsign:        {cfg.callsign}
+  BPQ login:       {user} (password stored, not shown)
+  pretty password: (set)
+  BPQ http port:   {cfg.http_port}
+  BPQ telnet port: {cfg.telnet_port}
+  Chat / BBS:      {cfg.chat_command} / {cfg.bbs_command}""")
+    if not info:
+        print(f"""
+BPQ needs to match: a USER={user},<password>,{call},,SYSOP line and TCPPORT={cfg.telnet_port},
+HTTPPORT={cfg.http_port} in its Telnet port, and APPLICATION lines named CHAT and BBS.""")
+    print("To change these later: python3 -m pretty setup")
 
 
-def detect_bpq(hint):
-    """Read the station's existing BPQ setup (read-only). Returns BPQInfo or None."""
+def find_bpq(hint):
+    """Read the station's bpq32.cfg (read-only) to suggest answers. Returns BPQInfo or None."""
     path = find_bpq32_cfg(hint)
     if not path:
         print("No bpq32.cfg found" + (f" at {hint}" if hint else
               " (looked next to the running linbpq and in ~/bpq, ~/linbpq, /opt/linbpq, ...)")
-              + ".\nAnswer the questions below, or run again with --bpq /path/to/bpq/folder.\n")
+              + "; the suggested answers are BPQ's usual defaults.\n")
         return None
     try:
         info = read_bpq(path)
     except OSError as e:
-        print(f"Found {path} but can't read it ({e.strerror}). Answer the questions below.\n")
+        print(f"Found {path} but can't read it ({e.strerror}); using BPQ's usual defaults.\n")
         return None
-    print(f"Read {path} (read only):")
-    rows = [("Callsign", f"{info.callsign or '?'}  (NODECALL {info.nodecall or '?'})"),
-            ("BPQ telnet port", info.telnet_port or "?"),
-            ("BPQ web port", info.http_port or "?"),
-            ("Chat command", info.chat_command or "?"),
-            ("BBS command", info.bbs_command or "?"),
-            ("BPQ login", f"{info.user}{' (SYSOP)' if info.user_is_sysop else ''}, password from "
-                          "bpq32.cfg" if info.user else "?")]
-    for k, v in rows:
-        print(f"  {k:16} {v}")
+    print(f"Read {path} (read only) for the suggested answers.")
     for n in info.notes:
         print("  Note:", n)
     print()
-    complete = all([info.callsign, info.telnet_port, info.http_port, info.chat_command,
-                    info.bbs_command, info.user])
-    if not complete:
-        print("Some settings are missing; answer the questions below (found values are the defaults).\n")
-        return _Partial(info)
     return info
-
-
-class _Partial:
-    """Marks a BPQInfo that is not complete enough to use without questions."""
-    def __init__(self, info):
-        self.info = info
-
-    def __bool__(self):
-        return False
-
-
-def apply_found(cfg, secrets_, info):
-    cfg.bpq_host = "127.0.0.1"
-    cfg.callsign = info.callsign
-    cfg.telnet_port, cfg.http_port = info.telnet_port, info.http_port
-    cfg.chat_command, cfg.bbs_command = info.chat_command, info.bbs_command
-    secrets_.set("bpq_user", info.user)
-    secrets_.set("bpq_password", info.password)
-
-
-def ask_settings(cfg, secrets_, found=None):
-    info = found.info if isinstance(found, _Partial) else found
-    if info:                                           # found values become the defaults
-        cfg.callsign = info.callsign or cfg.callsign
-        cfg.telnet_port = info.telnet_port or cfg.telnet_port
-        cfg.http_port = info.http_port or cfg.http_port
-        cfg.chat_command = info.chat_command or cfg.chat_command
-        cfg.bbs_command = info.bbs_command or cfg.bbs_command
-    cfg.callsign = ask("Your callsign (no SSID)", cfg.callsign or "N0CALL").upper()
-    cfg.bpq_host = ask("Machine running BPQ", cfg.bpq_host)
-    cfg.telnet_port = int(ask("BPQ telnet port (bpq32.cfg TCPPORT)", cfg.telnet_port))
-    cfg.http_port = int(ask("BPQ web port (bpq32.cfg HTTPPORT)", cfg.http_port))
-    cfg.chat_command = ask("Node command that enters chat", cfg.chat_command)
-    cfg.bbs_command = ask("Node command that enters the BBS", cfg.bbs_command)
-    cfg.listen_port = int(ask("Port for pretty's web UI", cfg.listen_port))
-    print("\nThe BPQ login pretty uses (a USER= line in bpq32.cfg). Stored in")
-    print(f"{cfg.secrets_path} (mode 600); never shown in the browser or logs.")
-    default_user = (info.user if info and info.user else None) or secrets_.get("bpq_user") \
-        or cfg.callsign.lower()
-    user = ask("BPQ user", default_user)
-    secrets_.set("bpq_user", user)
-    if info and info.user and user == info.user and info.password is not None:
-        secrets_.set("bpq_password", info.password)
-        print("Using that user's password from bpq32.cfg.")
-    else:
-        pw = getpass.getpass("BPQ password (Enter keeps the current one): ")
-        if pw:
-            secrets_.set("bpq_password", pw)
 
 
 def ask_ui_password(secrets_):
@@ -189,7 +180,7 @@ def main():
     p.add_argument("--bpq-ports", default="8010,8011,7777",
                    help="quickstart: BPQ telnet,FBB,web ports (default 8010,8011,7777)")
     p.add_argument("--yes", action="store_true",
-                   help="setup: use the settings found in bpq32.cfg without asking")
+                   help="setup: use the settings found in bpq32.cfg; ask only pretty's password")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     from pathlib import Path

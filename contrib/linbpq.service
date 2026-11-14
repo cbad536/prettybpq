@@ -1,4 +1,4 @@
-# systemd unit for linbpq, installed by prettybpq's install.sh (options 2 and 3) when the
+# systemd unit for linbpq, installed by prettybpq's install.sh (option 2, quick start) when the
 # machine has no linbpq service yet. install.sh fills in @USER@ and @DIR@.
 [Unit]
 Description=G8BPQ packet node, BBS and chat (linbpq)

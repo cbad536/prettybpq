@@ -1,9 +1,10 @@
 """Quickstart: a basic BPQ setup for a new station, plus pretty's own settings.
 
 This is the ONLY part of pretty that writes BPQ config files (bpq32.cfg, linmail.cfg,
-chatconfig.cfg). Before anything is written it shows exactly which files change and how (a diff,
-with passwords masked), asks for an explicit "yes", and copies the originals to a dated backup
-folder. Nothing else in pretty writes BPQ config.
+chatconfig.cfg). Before anything is written it shows a summary of the answers and which files it
+will create or replace, asks for an explicit "yes" (the full files, or a diff, are shown on
+request with "d", passwords masked), and copies the originals to a dated backup folder. Nothing
+else in pretty writes BPQ config.
 
 What it sets up: node CALL-2, BBS CALL-1, chat CALL-9, a KISS serial TNC on port 1, telnet/web
 access with one SYSOP login, and mail forwarding: everything not for this BBS goes to one
@@ -103,11 +104,14 @@ def serial_devices():
 
 
 def ask_radio_device():
-    devs = serial_devices()
     print("\nThe KISS TNC for radio port 1 (e.g. a NinoTNC on USB).")
-    if not devs:
-        print("No USB serial devices found in /dev/serial/by-id (is the TNC plugged in?).")
-        return ask("TNC serial device", "/dev/ttyUSB0")
+    devs = serial_devices()
+    while not devs:
+        print("No TNC found (nothing in /dev/serial/by-id). Plug in the TNC now.")
+        got = input("Press Enter to look again, or type the TNC's device path: ").strip()
+        if got.startswith("/"):
+            return got
+        devs = serial_devices()
     for i, d in enumerate(devs, 1):
         print(f"  {i}) {d}")
     while True:
@@ -129,7 +133,7 @@ def make_bpq32(s):
     call, nb = s["call"], s["neighbor"]
     return f"""; bpq32.cfg for {call}, written by prettybpq quickstart on {s['date']}.
 ; Node {call}-2, BBS {call}-1, chat {call}-9. Edit freely: pretty doesn't change this file again
-; unless you run quickstart again (which shows a diff and backs up first).
+; unless you run quickstart again (which asks first and backs up this file).
 
 SIMPLE                          ; sensible defaults for everything not set below
 NODECALL={call}-2
@@ -317,6 +321,23 @@ BBSUSER_CMS_RE = re.compile(r'^(\s*[A-Z0-9]+\s*=\s*"(?:[^"^]*\^){6})([^"^]*)', r
 CFG_PW_RE = re.compile(r"^(\s*(?:PASSWORD|\w*Pass)\s*=\s*\"?)([^\";\s]*)", re.M | re.I)
 
 
+def show_files(bpq_dir, new):
+    """The full files (or a diff against the existing ones), passwords hidden."""
+    for name, text in new.items():
+        path = bpq_dir / name
+        if path.exists():
+            old = path.read_text(errors="replace")
+            diff = list(difflib.unified_diff(mask(old).splitlines(), mask(text).splitlines(),
+                                             str(path) + " (now)", str(path) + " (new)",
+                                             lineterm="", n=1))
+            print(f"\n{path}, changes:")
+            print("\n".join(diff) if diff else "  (no changes apart from passwords)")
+        else:
+            print(f"\n{path}, new:")
+            print("\n".join("  " + line for line in mask(text).splitlines()))
+    print("\n(Passwords are shown as ******** here; the files get the real ones.)")
+
+
 def mask(text):
     """Hide passwords (USER= lines, BBS user records, PASSWORD= / ...Pass fields) for display."""
     for rx in (USER_PW_RE, BBSUSER_PW_RE, BBSUSER_CMS_RE, CFG_PW_RE):
@@ -330,19 +351,18 @@ def run(bpq_dir: Path, pretty_dir: Path, device=None, ports=(8010, 8011, 7777), 
     print(f"""
 Basic BPQ setup for a new station. It writes these BPQ files in {bpq_dir}:
   bpq32.cfg (node), linmail.cfg (BBS) and chatconfig.cfg (chat),
-plus pretty's own settings. You'll see every change before anything is written, and any
-existing file is backed up first.
+plus pretty's own settings. We'll confirm before writing the config files.
 """)
     s = {"date": time.strftime("%Y-%m-%d"), "telnet_port": ports[0], "fbb_port": ports[1],
          "http_port": ports[2], "hroute": "USA.NOAM"}
     s["call"] = ask_callsign()
-    print("\nYour name and location go in your BBS user record; chat uses them too.")
     s["name"] = ask_text("Your first name", "name")
     s["qth"] = ask_text("Your location (QTH, e.g. North Virginia Beach)", "location", bad="^|\"\\")
-    print(f"\nThe BPQ login ({s['call'].lower()}, SYSOP): used for telnet, the web pages and the BBS.")
+    print(f"\nBPQ requires a password for messages and the sysop login ({s['call'].lower()}).")
+    print("prettybpq requires a password to log in to its web interface.")
+    print("They may be the same.")
     s["password"] = ask_password("Password for BPQ")
-    print("\npretty's web page has its own login.")
-    ui_password = ask_password("Password for pretty's web page")
+    ui_password = ask_password("Password for prettybpq's web interface")
     print()
     s["neighbor"], s["neighbor_ssid"] = ask_neighbor(s["call"])
     s["neighbor_bbs_cmd"] = ask_neighbor_bbs_cmd(s["neighbor"], s["neighbor_ssid"])
@@ -352,35 +372,40 @@ existing file is backed up first.
            "chatconfig.cfg": make_chatconfig(s)}
     new = {k: re.sub(r" :$", " : ", v, flags=re.M) for k, v in new.items()}   # BPQ's own style
 
+    nb = s["neighbor"]
+    rows = [("Callsign", s["call"]),
+            ("Name", s["name"]),
+            ("Location", s["qth"]),
+            ("BPQ password", "(set)"),
+            ("pretty password", "(set)"),
+            ("Neighbor", f"{nb}, reached with C 1 {nb}-{s['neighbor_ssid']} then {s['neighbor_bbs_cmd']}"),
+            ("Mail", f"everything not for this BBS is forwarded to {nb}"),
+            ("Chat", f"linked to {nb}-9"),
+            ("TNC (radio port 1)", s["device"]),
+            ("Node / BBS / chat", f"{s['call']}-2 / {s['call']}-1 / {s['call']}-9"),
+            ("BPQ ports", f"telnet {ports[0]}, web {ports[2]}")]
     print("\n" + "=" * 78)
-    print(f"Summary: {s['call']} ({s['name']}, {s['qth']}): node {s['call']}-2, BBS {s['call']}-1,")
-    print(f"chat {s['call']}-9; radio port 1 on")
-    print(f"{s['device']}; mail forwarding to {s['neighbor']} by \"C 1 {s['neighbor']}-"
-          f"{s['neighbor_ssid']}\" then \"{s['neighbor_bbs_cmd']}\"; all mail that isn't for this BBS\n"
-          f"goes to {s['neighbor']}; chat links to {s['neighbor']}-9. BPQ telnet {ports[0]}, web {ports[2]}.")
+    print("Summary\n")
+    for k, v in rows:
+        print(f"  {k + ':':20} {v}")
+    print()
+    existing = [n for n in FILES if (bpq_dir / n).exists()]
+    for name in FILES:
+        print(f"  {'Will replace' if name in existing else 'Will create'} {bpq_dir / name}")
+    if existing:
+        print("\n  The existing files are backed up first. Quickstart is for a new station: replacing")
+        print("  them also replaces the BBS's users and forwarding partners and any settings made in")
+        print("  BPQ's web pages.")
     print("=" * 78)
-    for name, text in new.items():
-        path = bpq_dir / name
-        if path.exists():
-            old = path.read_text(errors="replace")
-            if old == text:
-                print(f"\n{path}: unchanged")
-                continue
-            print(f"\n{path} will be CHANGED (the old file is backed up first):")
-            diff = list(difflib.unified_diff(mask(old).splitlines(), mask(text).splitlines(),
-                                             str(path) + " (now)", str(path) + " (new)",
-                                             lineterm="", n=1))
-            print("\n".join(diff) if diff else "  (only passwords change)")
-        else:
-            print(f"\n{path} will be CREATED:")
-            print("\n".join("  " + line for line in mask(text).splitlines()))
-    print("\n(Passwords are shown as ******** here; the files get the real ones.)")
-    if any((bpq_dir / n).exists() for n in FILES):
-        print("\nNOTE: quickstart is for a new station. It REPLACES the existing files above, including")
-        print("the BBS's users and forwarding partners and any settings you made in BPQ's web pages.")
-        print("The old files are backed up first, so you can put them back.")
 
-    if not yes and input("\nWrite these files? Type yes to go ahead: ").strip().lower() != "yes":
+    while not yes:
+        got = input("\nWrite the config files? Type yes to go ahead, d to see them first: ")
+        got = got.strip().lower()
+        if got == "yes":
+            break
+        if got == "d":
+            show_files(bpq_dir, new)
+            continue
         print("Nothing written.")
         return 1
 

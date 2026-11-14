@@ -3,13 +3,13 @@
 #   git clone https://github.com/cbad536/prettybpq.git ~/prettybpq && cd ~/prettybpq && ./install.sh
 #
 # Asks what you want:
-#   1) Add pretty to the BPQ already on this machine. Reads bpq32.cfg (read-only) for your callsign,
-#      ports and BPQ login. Never changes any BPQ file.
-#   2) Install BPQ (linbpq) and pretty. You configure BPQ yourself, then run this again and pick 1.
-#   3) Install BPQ and pretty, and do a basic setup: asks your callsign, the BPQ and pretty
-#      passwords and your neighbor's callsign, and writes bpq32.cfg, linmail.cfg and chatconfig.cfg
-#      (shown as a diff first, backed up, only after you type yes) with mail forwarding to the
-#      neighbor's BBS over radio port 1.
+#   1) BPQ is already configured and operating: add pretty. Asks the callsign, BPQ password,
+#      pretty password and BPQ's http and telnet ports (suggested from bpq32.cfg, read-only).
+#      BPQ's configuration is NOT modified.
+#   2) Quick start (recommended for a new station): installs BPQ (linbpq for this CPU) and
+#      pretty, and writes simple configs for BPQ (bpq32.cfg, linmail.cfg, chatconfig.cfg;
+#      confirmed first, old files backed up) assuming many defaults: mail forwarding and a chat
+#      link to one neighbor over radio port 1. Customize later directly in BPQ.
 # Run it again after `git pull` to update; your settings are kept.
 set -e
 cd "$(dirname "$0")"
@@ -153,40 +153,33 @@ FOUND=$("$PY" -c 'from pretty.bpqcfg import find_bpq32_cfg; p = find_bpq32_cfg()
 echo
 echo "prettybpq installer"
 echo
-if [ -n "$FOUND" ]; then
-    echo "  1) Add pretty to the BPQ already on this machine   (found $FOUND)"
-    DEFAULT=1
-else
-    echo "  1) Add pretty to the BPQ already on this machine   (no bpq32.cfg found)"
-    DEFAULT=3
-fi
-echo "  2) Install BPQ and pretty (you configure BPQ yourself)"
-echo "  3) Install BPQ and pretty, and do a basic setup: your callsign, the BPQ and pretty"
-echo "     passwords, your neighbor's callsign, and mail forwarding to the neighbor's BBS"
+echo "  1) BPQ is already configured and operating: add pretty."
+echo "     Pretty requires the callsign, bpq password, pretty password, http port, and"
+echo "     telnet port to interact with BPQ. BPQ's configuration will NOT be modified."
+if [ -n "$FOUND" ]; then echo "     (found $FOUND)"; fi
+echo "  2) Quick start (recommended for a new station): installs BPQ and pretty and writes"
+echo "     simple configs for BPQ, assuming many defaults. Customize later directly in BPQ."
 echo
-printf "Choose 1, 2 or 3 [%s]: " "$DEFAULT"
+if [ -n "$FOUND" ]; then DEFAULT=1; else DEFAULT=2; fi
+printf "Choose 1 or 2 [%s]: " "$DEFAULT"
 read -r CHOICE </dev/tty || CHOICE=
 CHOICE=${CHOICE:-$DEFAULT}
 
 case "$CHOICE" in
 1)
     "$PY" -m pretty setup "$@" </dev/tty
-    "$PY" -m pretty check || echo "(Fix the BPQ login with: $PY -m pretty setup)"
+    "$PY" -m pretty check || echo "(Is BPQ running? Fix pretty's settings with: $PY -m pretty setup)"
     install_pretty_service
     ;;
 2)
-    install_bpq
-    echo
-    echo "BPQ is installed in $BPQ_DIR but not configured yet. Write $BPQ_DIR/bpq32.cfg"
-    echo "(or run ./install.sh again and choose 3), start it with: sudo systemctl start linbpq"
-    echo "Then run ./install.sh again and choose 1 to set up pretty."
-    ;;
-3)
     if bpq_running; then
         echo "BPQ is running. Stop it first (sudo systemctl stop linbpq), then run this again:"
         echo "BPQ rewrites its files while it runs, so the new setup can't be written safely."
         exit 1
     fi
+    echo
+    echo "Plug in the TNC now."
+    echo
     install_bpq
     "$PY" -m pretty quickstart --bpq-dir "$BPQ_DIR" ${BPQ_PORTS:+--bpq-ports "$BPQ_PORTS"} \
         ${RADIO_DEVICE:+--radio-device "$RADIO_DEVICE"} </dev/tty || exit 1

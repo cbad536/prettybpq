@@ -1,4 +1,4 @@
 # To do
 
-- Note the `prettybpq` service in CLAUDE.md: `sudo systemctl restart prettybpq`, log
-  `journalctl -u prettybpq -f`, settings in `~/.config/prettybpq/`.
+(Nothing open. The four items of 2026-11-14 are done: service note in CLAUDE.md, menu
+wording, quickstart summary, option 2 setting up pretty.)

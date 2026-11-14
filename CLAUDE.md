@@ -9,9 +9,12 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
 - (2026-11-14) Easy to add on top of an already configured BPQ: a short series of terminal commands
   (clone, cd, ./install.sh; see README.md) downloads pretty, puts the files in place, reads bpq32.cfg
   (read-only) for the callsign, ports and the BPQ login, and installs the systemd service.
-- (2026-11-14) install.sh menu: 1) add pretty to an existing BPQ, 2) install BPQ (linbpq download
-  for the CPU, linbpq service) + pretty, 3) also a basic setup (pretty/quickstart.py): asks callsign,
-  BPQ password, pretty password, neighbor call (no SSID = -2), TNC; forwarding "C 1 NEIGHBOR-2|BBS".
+- (2026-11-14) install.sh menu, two options (user): 1) BPQ already configured and operating: add
+  pretty; asks callsign, BPQ password, pretty password, http and telnet ports (suggested from
+  bpq32.cfg, read-only); BPQ config NOT modified. 2) Quick start (recommended for a new station):
+  installs BPQ (linbpq for the CPU, linbpq service) + pretty and writes simple configs
+  (pretty/quickstart.py): callsign, name, location, passwords, neighbor call (no SSID = -2) and its
+  BBS command, TNC; all mail forwarded to the neighbor, chat linked to NEIGHBOR-9.
   Test it here only in scratch folders with other ports (BPQ_DIR, BPQ_PORTS, RADIO_DEVICE=a fake path,
   PRETTYBPQ_HOME); never with the real TNC or the live node's dir/service.
 
@@ -36,8 +39,9 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
   credentials aren't usable by anyone who can reach the page.
 - The single exception is a **Quickstart** feature for setting up a new station, which writes BPQ config
   files (bpq32.cfg, linmail.cfg, chatconfig.cfg). It must say very clearly, before anything is written,
-  which files it will change and how (show a diff), require explicit confirmation, and back up the
-  originals first. Config writing belongs in that one isolated module only.
+  which files it will create or replace, require explicit confirmation, and back up the originals
+  first. Since 2026-11-14 (user) it shows a summary of the answers, one per line, not the whole files;
+  the full files (or a diff) only on request ("d"). Config writing belongs in that one isolated module only.
 
 ## The node it talks to (state on 2026-11-13)
 - This machine IS the live KO4SSA node now; it replaced the TARPN pi (192.168.1.249), which is
@@ -46,12 +50,14 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
 - linbpq 6.0.26.1, **32-bit build**, in ~/bpq (~/bpq/linbpq; the 64-bit build is ~/bpq/linbpq64, not
   used yet). Runs as the systemd service `linbpq` (as user `user`): `sudo systemctl restart linbpq`,
   logs in `journalctl -u linbpq` and ~/bpq/logs. Config: ~/bpq/bpq32.cfg (node), ~/bpq/linmail.cfg
-  (BBS), ~/bpq/chatconfig.cfg (chat).
-  64-bit check (2026-11-14, on a scratch copy with test ports and no TNC): linbpq64 read this node's
+  (BBS), ~/bpq/chatconfig.cfg (chat). It is live on RF and forwards mail to N4SD — don't change
+  these configs or restart the node casually; ask the user first.
+- pretty here runs as the service `prettybpq`: `sudo systemctl restart prettybpq`, log
+  `journalctl -u prettybpq -f`, settings in ~/.config/prettybpq/.
+- 64-bit check (2026-11-14, on a scratch copy with test ports and no TNC): linbpq64 read this node's
   data exactly like the live 32-bit node (54 messages with forwarding state, users, FWD settings,
   message bodies byte-identical, chat), and the 32-bit build read back a message linbpq64 wrote.
-  Same DIRMES.SYS record size (308 bytes). Switching is just pointing ExecStart at linbpq64 (ask first). It is live on RF and forwards mail to N4SD — don't change
-  these configs or restart the node casually; ask the user first.
+  Same DIRMES.SYS record size (308 bytes). Switching is just pointing ExecStart at linbpq64 (ask first).
 - Ports (all on this machine): telnet 8010, FBB/BPQTermTCP 8011, web 7777 (stock pages in ~/bpq/HTML,
   WebMail at /WebMail, mail admin at /Mail). Web/telnet sysop login: user ko4ssa (password in
   bpq32.cfg USER= lines; never print or commit it).
