@@ -8,6 +8,8 @@ import html
 import logging
 import re
 import time
+import urllib.parse
+import urllib.request
 
 from .config import Config
 from .events import EventHub
@@ -20,10 +22,42 @@ MESSAGE_RE = re.compile(r"^([A-Z0-9/]{3,9}(?:-\d{1,2})?)(?:\s+(.*?))?\s+: (.*)$"
 USERS_HDR_RE = re.compile(r"^(\d+) Station\(s\) connected:")
 USER_RE = re.compile(r"^(\S+)\s+at\s+(\S+)\s+(.*?)\s*\[(.*?)\]\s*Idle for (\d+) seconds", re.I)
 LEFT_CHAT_RE = re.compile(r"returned to node|\*\*\* disconnected", re.I)
+# A chat node that hasn't seen this station before asks for a name first, with no line ending;
+# the next line sent becomes the name. pretty answers it with the name (and QTH) from the
+# station's BBS user record, so BPQ stays the one place they're kept.
+NAME_PROMPT_RE = re.compile(r"enter your name", re.I)
 
 MAX_LINE = 230           # chatPaclen is usually 236
 MIN_SEND_GAP = 0.5       # seconds between lines we send
 USERS_REFRESH = 300      # seconds between automatic /U refreshes
+
+
+def bbs_user_name(cfg: Config, user: str, password: str, call: str) -> tuple[str, str]:
+    """Name and QTH from the station's BBS user record (BPQ's Mail admin pages).
+    Returns ("", "") if they can't be read."""
+    base = f"http://{cfg.bpq_host}:{cfg.http_port}"
+
+    def get(path, data=None):
+        req = urllib.request.Request(base + path, data=data)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.read().decode("latin-1")
+    try:
+        key = re.search(r"M[0-9A-F]{12}", get("/Mail/Header"))      # open from BPQ's own host
+        if not key:
+            form = urllib.parse.urlencode({"user": user, "password": password}).encode()
+            key = re.search(r"M[0-9A-F]{12}", get("/Mail/Signon?Mail", form))
+        if not key:
+            return "", ""
+        page = get(f"/Mail/UserDetails?{key.group()}", call.encode())
+    except (OSError, ValueError) as e:
+        log.warning("couldn't read the BBS user record: %s", e)
+        return "", ""
+
+    def field(n):
+        m = re.search(rf'name="{n}"\s+value="([^"]*)"|value="([^"]*)"\s+name="{n}"', page)
+        return html.unescape((m.group(1) or m.group(2)) if m else "").strip()
+    name, qth = field("Name"), field("QTH")
+    return ("" if name.upper() == call.upper() else name), qth
 
 
 class ChatService:
@@ -115,7 +149,13 @@ class ChatService:
                 await tn.connect()
                 self._tn = tn
                 await tn.send_line(self.cfg.chat_command)
+                greeting = await tn._read_quiet(10, quiet=1.5)
+                if NAME_PROMPT_RE.search(greeting):
+                    await self._answer_name_prompt(tn)
                 self._set_state("joined")
+                for line in greeting.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+                    if not NAME_PROMPT_RE.search(line) and self._handle_line(line):
+                        break
                 backoff = 5
                 refresher = asyncio.create_task(self._refresh_users_loop())
                 try:
@@ -138,6 +178,18 @@ class ChatService:
             backoff = min(backoff * 2, 300)
         self.users = []
         self._set_state("left")
+
+    async def _answer_name_prompt(self, tn: BPQTelnet) -> None:
+        """Chat asked for a name (first join on this chat node): answer with the BBS's."""
+        name, qth = await asyncio.to_thread(bbs_user_name, self.cfg, self._user, self._password,
+                                            self.mycall)
+        await tn.send_line(name or self.mycall)
+        await asyncio.sleep(MIN_SEND_GAP)
+        if qth:
+            await tn.send_line(f"/Q {qth}")
+        self._event("system", text=f"First time on this chat node: your name was set to "
+                    f"{name or self.mycall}" + (f" and QTH to {qth}" if qth else "") +
+                    " from your BBS user record. Change them with /N and /Q.")
 
     async def _refresh_users_loop(self) -> None:
         await asyncio.sleep(2)

@@ -48,17 +48,25 @@ again and choose 1.
 **3) Install BPQ and pretty, with a basic setup.** Does what 2 does, then asks:
 
 - your callsign (no SSID): the node becomes CALL-2, the BBS CALL-1, chat CALL-9
+- your first name and location (QTH): they go in your BBS user record, and pretty uses them
+  in chat too
 - a password for BPQ (the SYSOP login for telnet, BPQ's web pages and the BBS)
 - a password for pretty's web page
 - your neighbor's callsign: the station you forward mail to. Give the call of their **node**; with
   no SSID, **-2** is used (e.g. `N4SD` means `N4SD-2`)
+- the command that enters the neighbor's BBS once connected to their node (default `BBS`; some
+  nodes use another name, e.g. `C VBBBS`)
 - the TNC for radio port 1: a KISS TNC on USB serial such as a NinoTNC, picked from a list
 
 It then shows the three BPQ files it will write (`bpq32.cfg`, `linmail.cfg`, `chatconfig.cfg`) in
 full, or as a diff if they already exist, with passwords hidden. Nothing is written until you
-type `yes`, and existing files are backed up first. Mail forwarding is set up to the neighbor's BBS
-by connecting `C 1 NEIGHBOR-2` and typing `BBS`, with personal mail and bulletins for `USA.NOAM`.
-Your neighbor must add you as a forwarding partner on their BBS too. Then BPQ starts and pretty
+type `yes`, and existing files are backed up first. Mail forwarding is set up so that **all mail that isn't for your
+own BBS goes to the neighbor** (personal mail and bulletins; in BPQ terms the neighbor's At calls are
+`NEIGHBOR|*` and its routes `WW`). It connects with `C 1 NEIGHBOR-2`, then the BBS command. No home
+addresses are needed; fine-tune routing later in BPQ's web pages (Mail Mgmt, Forwarding) if you like.
+Chat is linked to the neighbor's chat node `NEIGHBOR-9`.
+Your neighbor must add you as a forwarding partner on their BBS, and your chat node `CALL-9` to
+their chat's node list, too. Then BPQ starts and pretty
 is set up to use it. Run option 3 with BPQ stopped (`sudo systemctl stop linbpq`). It's meant for
 a new station: on an existing one it replaces those files, including BBS users and partners.
 

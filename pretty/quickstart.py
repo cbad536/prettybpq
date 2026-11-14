@@ -6,7 +6,9 @@ with passwords masked), asks for an explicit "yes", and copies the originals to 
 folder. Nothing else in pretty writes BPQ config.
 
 What it sets up: node CALL-2, BBS CALL-1, chat CALL-9, a KISS serial TNC on port 1, telnet/web
-access with one SYSOP login, and mail forwarding with one neighbor BBS over port 1.
+access with one SYSOP login, and mail forwarding: everything not for this BBS goes to one
+neighbor BBS over port 1 (At calls NEIGHBOR|*, routes WW). Fine-tune later in BPQ.
+Chat links to the neighbor's chat node NEIGHBOR-9.
 """
 import difflib
 import getpass
@@ -56,6 +58,20 @@ def ask_callsign():
         print("That doesn't look like a callsign without an SSID.")
 
 
+def ask_text(prompt, what, bad=",^|\"\\", default=None):
+    """A short free-text answer that BPQ's files and chat can carry."""
+    while True:
+        t = " ".join(ask(prompt, default).split())
+        if not t:
+            print(f"Please type your {what}.")
+        elif any(c in t for c in bad):
+            print("Please don't use " + " ".join(bad) + " (BPQ uses them as separators).")
+        elif len(t) > 40:
+            print("Please keep it under 40 characters.")
+        else:
+            return t
+
+
 def ask_neighbor(mycall):
     while True:
         n = ask(f"Your neighbor's callsign, the station you forward mail to "
@@ -69,6 +85,16 @@ def ask_neighbor(mycall):
             continue
         ssid = int(m.group(2)) if m.group(2) is not None else NEIGHBOR_DEFAULT_SSID
         return m.group(1), ssid
+
+
+def ask_neighbor_bbs_cmd(nb, ssid):
+    """What to type on the neighbor's node to reach their BBS (e.g. BBS, or C VBBBS)."""
+    while True:
+        cmd = ask(f"Command that enters {nb}'s BBS after connecting to {nb}-{ssid} "
+                  f"(e.g. BBS or C VBBBS)", "BBS").upper()
+        if cmd and "|" not in cmd and '"' not in cmd:
+            return cmd
+        print("Type the node command, without | or quotes.")
 
 
 def serial_devices():
@@ -219,10 +245,10 @@ BBSForwarding :
   {nb} :
   {{
     TOCalls = "{nb}";
-    ConnectScript = "C 1 {nb}-{nbssid}|BBS";
-    ATCalls = "{nb}";
-    HRoutes = "{ha}";
-    HRoutesP = "{ha}";
+    ConnectScript = "C 1 {nb}-{nbssid}|{s['neighbor_bbs_cmd']}";
+    ATCalls = "{nb}|*";
+    HRoutes = "WW";
+    HRoutesP = "WW";
     FWDTimes = "0000-2359";
     Enabled = 1;
     RequestReverse = 1;
@@ -237,7 +263,7 @@ BBSForwarding :
     RevFWDInterval = 3600;
     MaxFBBBlock = 10000;
     ConTimeout = 120;
-    BBSHA = "{nb}.{ha}";
+    BBSHA = "";
   }};
 }};
 Housekeeping :
@@ -263,8 +289,8 @@ Housekeeping :
 }};
 BBSUsers :
 {{
-  {call} = "{call}^^{call}.{ha}^^{s['password']}^^^0^8^0^0^0^0^0^{STATS}^{STATS}";
-  {nb} = "{nb}^^{nb}.{ha}^^^^^0^131088^0^1^0^0^0^{STATS}^{STATS}";
+  {call} = "{s['name']}^{s['qth']}^{call}.{ha}^^{s['password']}^^^0^8^0^0^0^0^0^{STATS}^{STATS}";
+  {nb} = "{nb}^^{nb}^^^^^0^131088^0^1^0^0^0^{STATS}^{STATS}";
 }};
 """
 
@@ -276,7 +302,7 @@ def make_chatconfig(s):
   MaxStreams = 20;
   reportChatEvents = 0;
   chatPaclen = 236;
-  OtherChatNodes = "";
+  OtherChatNodes = "{s['neighbor']}-9:{s['neighbor']}-9";
   ChatWelcomeMsg = "Welcome to {s['call']} chat. /help for commands.";
   MapPosition = "";
   MapPopup = "";
@@ -310,12 +336,16 @@ existing file is backed up first.
     s = {"date": time.strftime("%Y-%m-%d"), "telnet_port": ports[0], "fbb_port": ports[1],
          "http_port": ports[2], "hroute": "USA.NOAM"}
     s["call"] = ask_callsign()
+    print("\nYour name and location go in your BBS user record; chat uses them too.")
+    s["name"] = ask_text("Your first name", "name")
+    s["qth"] = ask_text("Your location (QTH, e.g. North Virginia Beach)", "location", bad="^|\"\\")
     print(f"\nThe BPQ login ({s['call'].lower()}, SYSOP): used for telnet, the web pages and the BBS.")
     s["password"] = ask_password("Password for BPQ")
     print("\npretty's web page has its own login.")
     ui_password = ask_password("Password for pretty's web page")
     print()
     s["neighbor"], s["neighbor_ssid"] = ask_neighbor(s["call"])
+    s["neighbor_bbs_cmd"] = ask_neighbor_bbs_cmd(s["neighbor"], s["neighbor_ssid"])
     s["device"] = device or ask_radio_device()
 
     new = {"bpq32.cfg": make_bpq32(s), "linmail.cfg": make_linmail(s),
@@ -323,9 +353,11 @@ existing file is backed up first.
     new = {k: re.sub(r" :$", " : ", v, flags=re.M) for k, v in new.items()}   # BPQ's own style
 
     print("\n" + "=" * 78)
-    print(f"Summary: node {s['call']}-2, BBS {s['call']}-1, chat {s['call']}-9; radio port 1 on")
+    print(f"Summary: {s['call']} ({s['name']}, {s['qth']}): node {s['call']}-2, BBS {s['call']}-1,")
+    print(f"chat {s['call']}-9; radio port 1 on")
     print(f"{s['device']}; mail forwarding to {s['neighbor']} by \"C 1 {s['neighbor']}-"
-          f"{s['neighbor_ssid']}\" then \"BBS\"; BPQ telnet {ports[0]}, web {ports[2]}.")
+          f"{s['neighbor_ssid']}\" then \"{s['neighbor_bbs_cmd']}\"; all mail that isn't for this BBS\n"
+          f"goes to {s['neighbor']}; chat links to {s['neighbor']}-9. BPQ telnet {ports[0]}, web {ports[2]}.")
     print("=" * 78)
     for name, text in new.items():
         path = bpq_dir / name
@@ -381,7 +413,8 @@ existing file is backed up first.
     secrets_.save()
     print(f"Saved pretty's settings in {cfg.dir}")
     print(f"\nTell {s['neighbor']} to add {s['call']} as a forwarding partner on their BBS too "
-          f"(connect script \"C <their port> {s['call']}-2|BBS\").")
+          f"(connect script \"C <their port> {s['call']}-2|BBS\")\n"
+          f"and {s['call']}-9 to their chat's list of nodes to link to.")
     return 0
 
 

@@ -46,7 +46,11 @@ A prettier web UI for the BPQ node on this machine (hostname bpq, 192.168.1.229)
 - linbpq 6.0.26.1, **32-bit build**, in ~/bpq (~/bpq/linbpq; the 64-bit build is ~/bpq/linbpq64, not
   used yet). Runs as the systemd service `linbpq` (as user `user`): `sudo systemctl restart linbpq`,
   logs in `journalctl -u linbpq` and ~/bpq/logs. Config: ~/bpq/bpq32.cfg (node), ~/bpq/linmail.cfg
-  (BBS), ~/bpq/chatconfig.cfg (chat). It is live on RF and forwards mail to N4SD — don't change
+  (BBS), ~/bpq/chatconfig.cfg (chat).
+  64-bit check (2026-11-14, on a scratch copy with test ports and no TNC): linbpq64 read this node's
+  data exactly like the live 32-bit node (54 messages with forwarding state, users, FWD settings,
+  message bodies byte-identical, chat), and the 32-bit build read back a message linbpq64 wrote.
+  Same DIRMES.SYS record size (308 bytes). Switching is just pointing ExecStart at linbpq64 (ask first). It is live on RF and forwards mail to N4SD — don't change
   these configs or restart the node casually; ask the user first.
 - Ports (all on this machine): telnet 8010, FBB/BPQTermTCP 8011, web 7777 (stock pages in ~/bpq/HTML,
   WebMail at /WebMail, mail admin at /Mail). Web/telnet sysop login: user ko4ssa (password in
