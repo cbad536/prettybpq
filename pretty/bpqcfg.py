@@ -16,7 +16,7 @@ COMMON_DIRS = ["~/bpq", "~/linbpq", "~/BPQ", "/opt/linbpq", "/opt/bpq", "/home/p
 @dataclass
 class BPQInfo:
     path: Path
-    nodecall: str = ""                       # e.g. "KO4SSA-2"
+    nodecall: str = ""                       # e.g. "N0CALL-2"
     callsign: str = ""                       # NODECALL without SSID, upper case
     telnet_port: int | None = None           # TCPPORT
     http_port: int | None = None             # HTTPPORT

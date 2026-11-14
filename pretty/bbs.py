@@ -185,7 +185,7 @@ class WebMail:
 
 # ---- parsing -----------------------------------------------------------------------------
 def parse_list(page: str) -> list[dict]:
-    """Rows of the fixed-width list: '13-Nov PN  9238 K4VBX   K4VBX   KO4SSA  subject'."""
+    """Rows of the fixed-width list: '13-Nov PN  9238 N0CALL  N0CALL  N1CALL  subject'."""
     out = []
     for line in page.splitlines():
         m = ROW_RE.search(line)

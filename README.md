@@ -56,9 +56,9 @@ TNC now.", downloads the linbpq build for your CPU (x86, 64-bit x86, Pi 32- or 6
 - a password for BPQ (messages and the sysop login) and one for pretty's web interface; they may
   be the same
 - your neighbor's callsign: the station you forward mail to. Give the call of their **node**; with
-  no SSID, **-2** is used (e.g. `N4SD` means `N4SD-2`)
+  no SSID, **-2** is used (e.g. `N0CALL` means `N0CALL-2`)
 - the command that enters the neighbor's BBS once connected to their node (default `BBS`; some
-  nodes use another name, e.g. `C VBBBS`)
+  nodes use another name, e.g. `C MYBBS`)
 - the TNC for radio port 1: a KISS TNC on USB serial such as a NinoTNC, picked from a list
 
 It then shows a summary of your answers, one per line, and the three BPQ files it will create or

@@ -580,7 +580,7 @@ $("compose").addEventListener("submit", async (e) => {
 // mounted and USB drive the computer can see). Files are read here and sent with the message.
 const MAX_ATTACH = 100 * 1024;          // matches the server's limit (BPQ WebMail's own)
 const WARN_ATTACH = 20 * 1024;
-const RF_BYTES_PER_MIN = 1600;          // what the N4SD link managed on 2026-11-13
+const RF_BYTES_PER_MIN = 1600;          // about what a 1200-baud link managed in testing
 let attachments = [];
 const attachTotal = () => attachments.reduce((n, a) => n + a.size, 0);
 function fmtSize(n) { return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`; }

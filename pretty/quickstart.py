@@ -79,7 +79,7 @@ def ask_neighbor(mycall):
                 f"(no SSID means -{NEIGHBOR_DEFAULT_SSID})").upper()
         m = CALL_SSID_RE.match(n)
         if not m:
-            print("That doesn't look like a callsign (e.g. N4SD or N4SD-2).")
+            print("That doesn't look like a callsign (e.g. N0CALL or N0CALL-2).")
             continue
         if m.group(1) == mycall:
             print("That's your own callsign; give your neighbor's.")
@@ -89,10 +89,10 @@ def ask_neighbor(mycall):
 
 
 def ask_neighbor_bbs_cmd(nb, ssid):
-    """What to type on the neighbor's node to reach their BBS (e.g. BBS, or C VBBBS)."""
+    """What to type on the neighbor's node to reach their BBS (e.g. BBS, or C MYBBS)."""
     while True:
         cmd = ask(f"Command that enters {nb}'s BBS after connecting to {nb}-{ssid} "
-                  f"(e.g. BBS or C VBBBS)", "BBS").upper()
+                  f"(e.g. BBS or C MYBBS)", "BBS").upper()
         if cmd and "|" not in cmd and '"' not in cmd:
             return cmd
         print("Type the node command, without | or quotes.")
@@ -357,7 +357,7 @@ plus pretty's own settings. We'll confirm before writing the config files.
          "http_port": ports[2], "hroute": "USA.NOAM"}
     s["call"] = ask_callsign()
     s["name"] = ask_text("Your first name", "name")
-    s["qth"] = ask_text("Your location (QTH, e.g. North Virginia Beach)", "location", bad="^|\"\\")
+    s["qth"] = ask_text("Your location (QTH, e.g. Springfield)", "location", bad="^|\"\\")
     print(f"\nBPQ requires a password for messages and the sysop login ({s['call'].lower()}).")
     print("prettybpq requires a password to log in to its web interface.")
     print("They may be the same.")
