@@ -21,7 +21,7 @@ paths, partners, services) are in CLAUDE.local.md, which is gitignored: keep the
 ## Design rules
 - Publishable: other stations will install it with their own callsign and settings. Nothing
   station-specific (callsigns, ports, paths, passwords) is hardcoded; it all comes from pretty's own
-  config. Examples in code and docs use placeholder calls (N0CALL), not real stations.
+  config. Examples in code and docs use example calls (N0CALL, W1AW), never the dev station's or its neighbors'.
 - Never modify BPQ code, and never do anything that could crash or destabilise BPQ.
 - Talk to BPQ only through its own interfaces: the web/HTTP pages and telnet. The one exception is
   `pretty setup` (pretty/bpqcfg.py), which reads bpq32.cfg, chatconfig.cfg and linmail.cfg,

@@ -79,7 +79,7 @@ def ask_neighbor(mycall):
                 f"(no SSID means -{NEIGHBOR_DEFAULT_SSID})").upper()
         m = CALL_SSID_RE.match(n)
         if not m:
-            print("That doesn't look like a callsign (e.g. N0CALL or N0CALL-2).")
+            print("That doesn't look like a callsign (e.g. W1AW or W1AW-2).")
             continue
         if m.group(1) == mycall:
             print("That's your own callsign; give your neighbor's.")
