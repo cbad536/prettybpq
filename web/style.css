@@ -210,3 +210,16 @@ a.btn-link { background: var(--accent); color: var(--accent-text); text-decorati
 .badge { display: inline-block; min-width: 1.2em; margin-left: .35rem; padding: 0 .35em; border-radius: 999px;
          background: var(--accent); color: var(--accent-text); font-size: .75em; font-weight: 600;
          line-height: 1.5; text-align: center; }
+
+/* chat: the "Hide grey lines" tick box; hidden lines stay in the log */
+.tick { display: inline-flex; align-items: center; gap: .35rem; color: var(--muted);
+        font-size: .88rem; cursor: pointer; user-select: none; }
+.chat .tick { margin-left: auto; }
+.log.hide-grey li.presence, .log.hide-grey li.system { display: none; }
+
+/* monitor: same screen as the terminal; TX lines in the accent colour */
+.mon .chat-bar #mon-clear { margin-left: auto; }
+.mon .chat-bar #mon-start { margin-left: 0; }
+.screen .tx { color: var(--accent); }
+.screen .info { color: var(--muted); padding-left: 2ch; }
+.mon-hint { margin: .3rem 16px .6rem; }

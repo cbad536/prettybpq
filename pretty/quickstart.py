@@ -430,6 +430,7 @@ plus pretty's own settings. We'll confirm before writing the config files.
     info = read_bpq(bpq_dir / "bpq32.cfg")
     cfg.bpq_host, cfg.callsign = "127.0.0.1", info.callsign
     cfg.telnet_port, cfg.http_port = info.telnet_port, info.http_port
+    cfg.fbb_port = info.fbb_port or cfg.fbb_port
     cfg.chat_command, cfg.bbs_command = info.chat_command, info.bbs_command
     secrets_.set("bpq_user", info.user)
     secrets_.set("bpq_password", info.password)

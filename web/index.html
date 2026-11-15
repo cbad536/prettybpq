@@ -25,6 +25,7 @@
       <button class="tab active" data-tab="chat">Chat</button>
       <button class="tab" data-tab="term">Terminal</button>
       <button class="tab" data-tab="bbs">BBS<span id="bbs-badge" class="badge" hidden></span></button>
+      <button class="tab" data-tab="mon">Monitor</button>
     </nav>
     <button id="sound" class="link" title="Sound for new chat messages and new mail to you">🔔 Sound</button>
     <button id="logout" class="link">Log out</button>
@@ -34,6 +35,8 @@
     <div class="chat-main">
       <div class="chat-bar">
         <span id="chat-state" class="pill">Not in chat</span>
+        <label class="tick" title="Hide joins, leaves and connection notes; untick to see them again">
+          <input type="checkbox" id="hide-grey"> Hide grey lines</label>
         <button id="join">Join chat</button>
       </div>
       <ol id="log" class="log" aria-live="polite"></ol>
@@ -71,6 +74,18 @@
              placeholder="Connect to use the node" disabled>
       <button id="term-send" disabled>Send</button>
     </form>
+  </main>
+
+  <main id="mon" class="term mon view" hidden>
+    <div class="chat-bar">
+      <span id="mon-state" class="pill">Stopped</span>
+      <span id="mon-ports" class="where"></span>
+      <button id="mon-clear" class="secondary">Clear</button>
+      <button id="mon-start">Start</button>
+    </div>
+    <pre id="mon-screen" class="screen" aria-live="off"></pre>
+    <p class="hint mon-hint">Every frame BPQ sends (TX) or hears (RX) on its radio ports, as BPQ
+      decodes it. Read only: the monitor never sends anything to the node or the radio.</p>
   </main>
 
   <main id="bbs" class="bbs view" hidden>

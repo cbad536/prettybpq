@@ -80,9 +80,11 @@ REASONS = {200: "OK", 302: "Found", 400: "Bad Request", 401: "Unauthorized", 403
 
 class App:
     def __init__(self, cfg: Config, secrets_: Secrets, chat: ChatService,
-                 term: TerminalService, bbs: WebMail):
+                 term: TerminalService, bbs: WebMail, mon: "MonitorService"):
         self.cfg, self.secrets, self.chat, self.term, self.bbs = cfg, secrets_, chat, term, bbs
-        self.streams = {"/api/chat/stream": chat, "/api/term/stream": term}
+        self.mon = mon
+        self.streams = {"/api/chat/stream": chat, "/api/term/stream": term,
+                        "/api/mon/stream": mon}
         # Changes whenever the web files change, so an open page knows to reload itself.
         self.ui_version = hashlib.sha1(b"".join(
             f.read_bytes() for f in sorted(WEB_DIR.rglob("*")) if f.is_file())).hexdigest()[:12]
@@ -191,6 +193,8 @@ class App:
             return Response.json(self.chat.snapshot())
         if req.path == "/api/term/state":
             return Response.json(self.term.snapshot())
+        if req.path == "/api/mon/state":
+            return Response.json(self.mon.snapshot())
         if req.method != "POST":
             return Response.json({"error": "not found"}, 404)
         if req.path == "/api/chat/join":
@@ -207,6 +211,12 @@ class App:
             return Response.json({"ok": True})
         if req.path == "/api/term/disconnect":
             await self.term.disconnect()
+            return Response.json({"ok": True})
+        if req.path == "/api/mon/start":
+            await self.mon.start()
+            return Response.json({"ok": True})
+        if req.path == "/api/mon/stop":
+            await self.mon.stop()
             return Response.json({"ok": True})
         if req.path == "/api/term/send":
             err = await self.term.send(str(req.json().get("text", "")))

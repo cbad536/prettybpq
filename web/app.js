@@ -15,6 +15,7 @@ async function api(path, body) {
 function showLogin() {
   if (source) { source.close(); source = null; }
   if (termSource) { termSource.close(); termSource = null; }
+  if (monSource) { monSource.close(); monSource = null; }
   clearInterval(mailTimer); mailTimer = null;
   $("app").hidden = true; $("login").hidden = false; $("pw").focus();
 }
@@ -160,7 +161,18 @@ function el(tag, cls, text) {
 }
 const timeFmt = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
 
+// Every chat line is also kept here (the newest MAX_CHAT_EVENTS), so lines trimmed from the
+// screen or hidden by "Hide grey lines" can be shown again.
+const MAX_CHAT_EVENTS = 1500;
+let chatEvents = [];
 function addEvent(ev) {
+  chatEvents.push(ev);
+  if (chatEvents.length > MAX_CHAT_EVENTS) chatEvents.splice(0, chatEvents.length - MAX_CHAT_EVENTS);
+  renderEvent(ev);
+  trimLog();
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+function renderEvent(ev) {
   const li = el("li", ev.kind + (ev.own ? " own" : ""));
   li.append(el("span", "time", timeFmt.format(new Date(ev.t * 1000))));
   if (ev.kind === "message") {
@@ -173,11 +185,24 @@ function addEvent(ev) {
     li.append(document.createTextNode(ev.text));
   }
   log.append(li);
-  trimLog();
-  if (atBottom) log.scrollTop = log.scrollHeight;
 }
 
-// Keep about three screenfuls of history; drop the oldest lines beyond that.
+// "Hide grey lines": joins, leaves and notes stay in the log, only hidden, so unticking
+// shows them again (handy when following a connection problem). Remembered per browser.
+function setHideGrey(on) {
+  log.classList.toggle("hide-grey", on);
+  $("hide-grey").checked = on;
+  try { localStorage.setItem("pretty.hideGrey", on ? "1" : ""); } catch {}
+  log.replaceChildren();                   // redraw from memory, trimmed lines included
+  for (const ev of chatEvents) renderEvent(ev);
+  trimLog();
+  log.scrollTop = log.scrollHeight;
+  atBottom = true;
+}
+$("hide-grey").addEventListener("change", () => setHideGrey($("hide-grey").checked));
+try { setHideGrey(localStorage.getItem("pretty.hideGrey") === "1"); } catch { setHideGrey(false); }
+
+// Keep about three screenfuls on screen; older lines stay in chatEvents.
 const SCREENS = 3;
 function trimLog() {
   const limit = SCREENS * log.clientHeight;
@@ -272,6 +297,7 @@ function showTab(name) {
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== name;
   try { localStorage.setItem("pretty.tab", name); } catch {}
   if (name === "term") { screen.scrollTop = screen.scrollHeight; $("term-text").focus(); }
+  else if (name === "mon") monScreen.scrollTop = monScreen.scrollHeight;
   else if (name === "bbs") { if (!bbsLoaded) bbsLoad(); }
   else { log.scrollTop = log.scrollHeight; trimLog(); }
 }
@@ -365,6 +391,52 @@ for (const chip of document.querySelectorAll("#quick .chip")) {
     else { $("term-text").value = chip.dataset.fill; $("term-text").focus(); }
   });
 }
+
+// ---- monitor ----------------------------------------------------------------------------
+// Every frame BPQ sends or hears on its radio ports, from BPQ's own monitor (read only).
+let monSource = null, monState = "stopped", monAtBottom = true;
+const monScreen = $("mon-screen");
+monScreen.addEventListener("scroll", () => {
+  monAtBottom = monScreen.scrollHeight - monScreen.scrollTop - monScreen.clientHeight < 40;
+});
+const MON_TEXT = { stopped: "Stopped", starting: "Starting…", running: "Monitoring",
+                   reconnecting: "Reconnecting…" };
+function setMonState(ev) {
+  monState = ev.state;
+  const pill = $("mon-state");
+  pill.textContent = MON_TEXT[ev.state] || ev.state;
+  pill.className = "pill" + (ev.state === "running" ? " joined"
+                          : ev.state === "stopped" ? "" : " busy");
+  $("mon-start").textContent = ev.state === "stopped" ? "Start" : "Stop";
+  $("mon-start").className = ev.state === "stopped" ? "" : "secondary";
+  const ports = (ev.ports || []).map((p) => `${p.num} ${p.desc}`).join(" · ");
+  if (ev.ports && ev.ports.length) $("mon-ports").textContent = `ports: ${ports}`;
+  if (ev.state === "stopped") $("mon-ports").textContent = "";
+}
+function monWrite(ev) {
+  const add = (cls, text) => { const d = el("div", cls, text || "\u00a0"); monScreen.append(d); };
+  if (ev.kind === "frame") {
+    const tx = ev.dir === "T";
+    add(tx ? "tx" : "", `${ev.time} ${tx ? "TX" : "RX"} ${ev.head}`);
+    for (const line of ev.info || []) add("info" + (tx ? " tx" : ""), line);
+  } else add("note", ev.text);
+  while (monScreen.childElementCount > MAX_SCREEN_LINES) monScreen.firstChild.remove();
+  if (monAtBottom) monScreen.scrollTop = monScreen.scrollHeight;
+}
+function monConnect() {
+  monSource = new EventSource("/api/mon/stream");
+  monSource.onmessage = (m) => {
+    const ev = JSON.parse(m.data);
+    if (ev.kind === "state") setMonState(ev);
+    else monWrite(ev);
+  };
+}
+$("mon-start").addEventListener("click", async () => {
+  $("mon-start").disabled = true;
+  try { await api(monState === "stopped" ? "/api/mon/start" : "/api/mon/stop", {}); }
+  finally { $("mon-start").disabled = false; }
+});
+$("mon-clear").addEventListener("click", () => monScreen.replaceChildren());
 
 // ---- bbs --------------------------------------------------------------------------------
 const STATUS_TEXT = { N: "not read", Y: "read", F: "forwarded", K: "killed", H: "held",
@@ -677,14 +749,17 @@ async function start() {
   } catch { return; }
   $("login").hidden = true; $("app").hidden = false;
   log.replaceChildren();
+  chatEvents = [];
   screen.replaceChildren();
+  monScreen.replaceChildren();
   connect();
   termConnect();
+  monConnect();
   startMailCheck();
 }
 function restoreTab() {
   let saved = "chat";
   try { saved = localStorage.getItem("pretty.tab") || "chat"; } catch {}
-  showTab(["chat", "term", "bbs"].includes(saved) ? saved : "chat");
+  showTab(["chat", "term", "bbs", "mon"].includes(saved) ? saved : "chat");
 }
 start().then(restoreTab);

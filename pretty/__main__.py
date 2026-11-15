@@ -21,6 +21,7 @@ from .bbs import WebMail
 from .bpqcfg import find_bpq32_cfg, read_bpq
 from .chat import ChatService
 from .terminal import TerminalService
+from .monitor import MonitorService
 from .config import DEFAULT_DIR, Secrets, load_config, write_config
 from .telnet import BPQTelnet, TelnetError
 from .web import App, hash_password
@@ -79,6 +80,7 @@ def setup(cfg, secrets_, bpq_hint=None, use_found=False):
     telnet = (info.telnet_port if info and info.telnet_port else cfg.telnet_port) or 8010
     cfg.http_port = http if quiet else int(ask("BPQ http (web) port (bpq32.cfg HTTPPORT)", http))
     cfg.telnet_port = telnet if quiet else int(ask("BPQ telnet port (bpq32.cfg TCPPORT)", telnet))
+    cfg.fbb_port = (info.fbb_port if info and info.fbb_port else cfg.fbb_port) or 8011
     cfg.chat_command = info.chat_command if info and info.chat_command else "CHAT"
     cfg.bbs_command = info.bbs_command if info and info.bbs_command else "BBS"
     write_config(cfg)
@@ -90,11 +92,13 @@ Saved in {cfg.dir}:
   pretty password: (set)
   BPQ http port:   {cfg.http_port}
   BPQ telnet port: {cfg.telnet_port}
+  BPQ FBB port:    {cfg.fbb_port} (for the Monitor tab, from bpq32.cfg FBBPORT)
   Chat / BBS:      {cfg.chat_command} / {cfg.bbs_command}""")
     if not info:
         print(f"""
 BPQ needs to match: a USER={user},<password>,{call},,SYSOP line and TCPPORT={cfg.telnet_port},
-HTTPPORT={cfg.http_port} in its Telnet port, and APPLICATION lines named CHAT and BBS.""")
+FBBPORT={cfg.fbb_port}, HTTPPORT={cfg.http_port} in its Telnet port, and APPLICATION lines named
+CHAT and BBS.""")
     print("To change these later: python3 -m pretty setup")
 
 
@@ -156,7 +160,8 @@ async def serve(cfg, secrets_):
     chat = ChatService(cfg, secrets_.get("bpq_user"), secrets_.get("bpq_password"))
     term = TerminalService(cfg, secrets_.get("bpq_user"), secrets_.get("bpq_password"))
     bbs = WebMail(cfg, secrets_.get("bpq_user"), secrets_.get("bpq_password"))
-    app = App(cfg, secrets_, chat, term, bbs)
+    mon = MonitorService(cfg, secrets_.get("bpq_user"), secrets_.get("bpq_password"))
+    app = App(cfg, secrets_, chat, term, bbs, mon)
     server = await asyncio.start_server(app.handle, cfg.listen_host, cfg.listen_port)
     logging.info("prettybpq for %s on http://%s:%d/", cfg.callsign, cfg.listen_host,
                  cfg.listen_port)
@@ -167,6 +172,8 @@ async def serve(cfg, secrets_):
             if chat.want_joined:
                 await chat.leave()
             await term.disconnect()
+            if mon.want_on:
+                await mon.stop()
 
 
 def main():

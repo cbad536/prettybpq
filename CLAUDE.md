@@ -6,6 +6,9 @@ paths, partners, services) are in CLAUDE.local.md, which is gitignored: keep the
 ## Goals
 - An HTML chat window (BPQ chat).
 - BBS access (read, write and send mail) from the browser.
+- A Monitor tab (2026-11-15): every frame BPQ sends or hears on its radio ports. pretty/monitor.py
+  logs in on BPQ's FBB port as BPQTermTCP (TelnetV6.c DataSocket_ReadFBB) and sends only the
+  monitor-control line; read-only. The telnet port (TCPPORT) doesn't offer monitoring.
 - Easy to add on top of an already configured BPQ: a short series of terminal commands
   (clone, cd, ./install.sh; see README.md) downloads pretty, puts the files in place, reads bpq32.cfg
   (read-only) for the callsign, ports and the BPQ login, and installs the systemd service.
@@ -23,7 +26,8 @@ paths, partners, services) are in CLAUDE.local.md, which is gitignored: keep the
   station-specific (callsigns, ports, paths, passwords) is hardcoded; it all comes from pretty's own
   config. Examples in code and docs use example calls (N0CALL, W1AW), never the dev station's or its neighbors'.
 - Never modify BPQ code, and never do anything that could crash or destabilise BPQ.
-- Talk to BPQ only through its own interfaces: the web/HTTP pages and telnet. The one exception is
+- Talk to BPQ only through its own interfaces: the web/HTTP pages, telnet and the FBB port (monitor
+  only). The one exception is
   `pretty setup` (pretty/bpqcfg.py), which reads bpq32.cfg, chatconfig.cfg and linmail.cfg,
   read-only, to fill in pretty's settings.
 - pretty is hands-off: it never changes BPQ config files or node settings on its own. The chat,

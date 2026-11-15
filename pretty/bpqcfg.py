@@ -19,6 +19,7 @@ class BPQInfo:
     nodecall: str = ""                       # e.g. "N0CALL-2"
     callsign: str = ""                       # NODECALL without SSID, upper case
     telnet_port: int | None = None           # TCPPORT
+    fbb_port: int | None = None              # FBBPORT (first one)
     http_port: int | None = None             # HTTPPORT
     chat_command: str | None = None          # APPLICATION name of the chat application
     bbs_command: str | None = None           # APPLICATION name of the BBS application
@@ -111,6 +112,8 @@ def read_bpq(path: Path) -> BPQInfo:
             info.nodecall = val.strip().split()[0].upper() if val.strip() else ""
         elif k == "TCPPORT" and info.telnet_port is None:
             info.telnet_port = _int(val)
+        elif k == "FBBPORT" and info.fbb_port is None:
+            info.fbb_port = _int(val.split(",")[0])
         elif k == "HTTPPORT" and info.http_port is None:
             info.http_port = _int(val)
         elif k == "USER":
@@ -139,6 +142,8 @@ def read_bpq(path: Path) -> BPQInfo:
         info.notes.append("No USER= lines in bpq32.cfg; you'll be asked for a BPQ login.")
     if info.telnet_port is None:
         info.notes.append("No TCPPORT in bpq32.cfg: is the Telnet port configured?")
+    if info.fbb_port is None:
+        info.notes.append("No FBBPORT in bpq32.cfg: pretty's Monitor tab needs it.")
     if info.http_port is None:
         info.notes.append("No HTTPPORT in bpq32.cfg: WebMail and the BBS need BPQ's web server.")
     return info

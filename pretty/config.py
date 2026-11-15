@@ -18,6 +18,7 @@ class Config:
     callsign: str = ""                 # your station callsign, e.g. N0CALL (no SSID)
     bpq_host: str = "127.0.0.1"        # machine running linbpq
     telnet_port: int = 8010            # bpq32.cfg TCPPORT
+    fbb_port: int = 8011               # bpq32.cfg FBBPORT (the radio monitor uses it)
     http_port: int = 7777              # bpq32.cfg HTTPPORT
     chat_command: str = "CHAT"         # node command that enters chat (APPLICATION name)
     bbs_command: str = "BBS"           # node command that enters the BBS

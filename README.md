@@ -1,10 +1,12 @@
 # prettybpq
 
 A friendlier web UI for a [linbpq](https://www.cantab.net/users/john.wiseman/Documents/) packet node:
-BPQ chat, the BBS (read, write and send mail) and a node terminal, in the browser.
+BPQ chat, the BBS (read, write and send mail), a node terminal and a radio monitor (every frame
+sent and received on BPQ's radio ports), in the browser.
 
-pretty talks to BPQ only through BPQ's own telnet and web ports. It never changes BPQ's files or
-settings.
+pretty talks to BPQ only through BPQ's own telnet, FBB and web ports. It never changes BPQ's files
+or settings. The Monitor tab uses BPQ's FBB port (`FBBPORT` in the Telnet port of `bpq32.cfg`, 8011
+by default) the way BPQTermTCP does; it only listens.
 
 ## Install
 
@@ -38,7 +40,7 @@ cd ~/prettybpq && ./install.sh
 to interact with BPQ: your callsign, the BPQ password, a password for pretty's web page, and BPQ's
 http (web) and telnet ports. If it finds your `bpq32.cfg` (next to the running linbpq, or in
 `~/bpq`, `~/linbpq`, `/opt/linbpq`, ...) it **reads** it, without changing it, to suggest the
-answers (`NODECALL`, the SYSOP `USER=` login, `HTTPPORT`, `TCPPORT`, and the chat and BBS
+answers (`NODECALL`, the SYSOP `USER=` login, `HTTPPORT`, `TCPPORT`, `FBBPORT`, and the chat and BBS
 `APPLICATION` names), so pressing Enter accepts them. Without one it suggests BPQ's usual defaults
 (7777 and 8010) and tells you what BPQ needs to match. BPQ's configuration is **not** modified.
 Options: `--bpq /path/to/bpq` if your BPQ folder isn't found, `--yes` to take the found settings
