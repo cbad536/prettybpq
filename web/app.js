@@ -200,7 +200,6 @@ function setHideGrey(on) {
   atBottom = true;
 }
 $("hide-grey").addEventListener("change", () => setHideGrey($("hide-grey").checked));
-try { setHideGrey(localStorage.getItem("pretty.hideGrey") === "1"); } catch { setHideGrey(false); }
 
 // Keep about three screenfuls on screen; older lines stay in chatEvents.
 const SCREENS = 3;
@@ -216,6 +215,9 @@ function trimLog() {
   if (removed && !atBottom) log.scrollTop -= removed;   // keep the reader's place
 }
 window.addEventListener("resize", trimLog);
+let hideGreySaved = false;
+try { hideGreySaved = localStorage.getItem("pretty.hideGrey") === "1"; } catch {}
+setHideGrey(hideGreySaved);
 
 function showUsers(users) {
   const ul = $("users");
