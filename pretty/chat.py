@@ -22,6 +22,8 @@ MESSAGE_RE = re.compile(r"^([A-Z0-9/]{3,9}(?:-\d{1,2})?)(?:\s+(.*?))?\s+: (.*)$"
 USERS_HDR_RE = re.compile(r"^(\d+) Station\(s\) connected:")
 USER_RE = re.compile(r"^(\S+)\s+at\s+(\S+)\s+(.*?)\s*\[(.*?)\]\s*Idle for (\d+) seconds", re.I)
 LEFT_CHAT_RE = re.compile(r"returned to node|\*\*\* disconnected", re.I)
+# BPQ chat drops a user who hasn't sent a message for 2 hours (commands like /U don't count).
+IDLE_OUT_RE = re.compile(r"\*\*\* disconnected - idle time exceeded", re.I)
 # A chat node that hasn't seen this station before asks for a name first, with no line ending;
 # the next line sent becomes the name. pretty answers it with the name (and QTH) from the
 # station's BBS user record, so BPQ stays the one place they're kept.
@@ -76,6 +78,7 @@ class ChatService:
         self._users_block: list[dict] | None = None
         self._users_expected = 0
         self._users_soon: asyncio.TimerHandle | None = None
+        self._idle_out = False            # BPQ dropped us for being idle: rejoin quietly
 
     # ---- events to browsers -------------------------------------------------------------
     def _event(self, kind: str, **data) -> None:
@@ -145,6 +148,8 @@ class ChatService:
         while self.want_joined:
             self._set_state("joining")
             tn = BPQTelnet(self.cfg.bpq_host, self.cfg.telnet_port, self._user, self._password)
+            self._idle_out = False
+            joined_at = time.monotonic()
             try:
                 await tn.connect()
                 self._tn = tn
@@ -172,6 +177,12 @@ class ChatService:
                 await tn.close()
             if not self.want_joined:
                 break
+            if self._idle_out and time.monotonic() - joined_at > 600:
+                # BPQ's 2-hour idle limit: expected, rejoin now (not if it came right away)
+                log.info("chat: BPQ idle timeout, rejoining")
+                self._event("system", text="BPQ chat drops users after 2 hours without a "
+                            "message; rejoined.")
+                continue
             self._event("system", text=f"Disconnected from chat; retrying in {backoff} s.")
             self._set_state("reconnecting")
             await asyncio.sleep(backoff)
@@ -240,6 +251,9 @@ class ChatService:
             self._event("message", call=call, name=name or "", text=text,
                         own=call.split("-")[0] == self.mycall)
             return False
+        if IDLE_OUT_RE.search(line):
+            self._idle_out = True
+            return True
         if LEFT_CHAT_RE.search(line):
             self._event("system", text=line)
             return True
