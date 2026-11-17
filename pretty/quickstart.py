@@ -138,6 +138,7 @@ def make_bpq32(s):
 SIMPLE                          ; sensible defaults for everything not set below
 NODECALL={call}-2
 NODEALIAS={alias('', call)}
+L4WINDOW=7                      ; NET/ROM (level 4) window: frames in flight per circuit
 LOCATOR=NONE                    ; set your grid square to appear on the BPQ node map
 BBS=1
 NODE=1
@@ -176,7 +177,7 @@ PORT
  TXTAIL=1
  QUALITY=192
  MINQUAL=50
- MAXFRAME=1
+ MAXFRAME=4                     ; up to 4 frames before waiting for an ack (faster mail)
  FRACK=9000
  RESPTIME=40
  RETRIES=20
