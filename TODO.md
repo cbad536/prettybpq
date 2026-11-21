@@ -1,4 +1,4 @@
 # To do
 
-(Nothing open. The four items of 2026-11-14 are done: service note in CLAUDE.md, menu
-wording, quickstart summary, option 2 setting up pretty.)
+(Nothing open. Built 2026-11-21: Monitor always on with a 300-line history kept across restarts,
+grey chat status lines, skins Blue/Green/Light/Dark in the top bar.)

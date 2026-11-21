@@ -278,6 +278,8 @@ class App:
         q = hub.subscribe()
         try:
             last = int(req.headers.get("last-event-id") or 0)
+            if last > hub.last_id:              # pretty restarted with fewer events: send all
+                last = 0
             writer.write(self._sse({"kind": "state", **service.snapshot()}))
             for ev in list(hub.events):
                 if ev["id"] > last:

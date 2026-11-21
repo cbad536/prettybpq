@@ -30,6 +30,11 @@ class Config:
     def secrets_path(self) -> Path:
         return self.dir / "secrets.json"
 
+    @property
+    def state_dir(self) -> Path:
+        """pretty's own working files (e.g. the monitor history); never BPQ's."""
+        return self.dir / "state"
+
 
 def load_config(directory: Path = DEFAULT_DIR) -> Config:
     cfg = Config(dir=directory)

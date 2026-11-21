@@ -6,10 +6,20 @@ from collections import deque
 
 
 class EventHub:
-    def __init__(self, keep: int = 500):
+    def __init__(self, keep: int | None = 500):
         self.events: deque[dict] = deque(maxlen=keep)
         self._ids = itertools.count(1)
         self._subs: set[asyncio.Queue] = set()
+
+    def restore(self, events: list[dict]) -> None:
+        """Load saved events (oldest first); new ids carry on after the last one."""
+        self.events.extend(events)
+        if events:
+            self._ids = itertools.count(max(e["id"] for e in events) + 1)
+
+    @property
+    def last_id(self) -> int:
+        return self.events[-1]["id"] if self.events else 0
 
     def subscribe(self) -> asyncio.Queue:
         q = asyncio.Queue(maxsize=2000)

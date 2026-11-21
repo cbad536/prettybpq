@@ -8,7 +8,8 @@ paths, partners, services) are in CLAUDE.local.md, which is gitignored: keep the
 - BBS access (read, write and send mail) from the browser.
 - A Monitor tab (2026-11-15): every frame BPQ sends or hears on its radio ports. pretty/monitor.py
   logs in on BPQ's FBB port as BPQTermTCP (TelnetV6.c DataSocket_ReadFBB) and sends only the
-  monitor-control line; read-only. The telnet port (TCPPORT) doesn't offer monitoring.
+  monitor-control line; read-only. The telnet port (TCPPORT) doesn't offer monitoring. It runs
+  whenever pretty runs; the last 300 screen lines are kept in pretty's state folder (state/monitor.json).
 - Easy to add on top of an already configured BPQ: a short series of terminal commands
   (clone, cd, ./install.sh; see README.md) downloads pretty, puts the files in place, reads bpq32.cfg
   (read-only) for the callsign, ports and the BPQ login, and installs the systemd service.

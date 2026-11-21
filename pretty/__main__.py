@@ -14,7 +14,9 @@ import argparse
 import asyncio
 import getpass
 import logging
+import os
 import re
+import signal
 import sys
 
 from .bbs import WebMail
@@ -163,6 +165,12 @@ async def serve(cfg, secrets_):
     mon = MonitorService(cfg, secrets_.get("bpq_user"), secrets_.get("bpq_password"))
     app = App(cfg, secrets_, chat, term, bbs, mon)
     server = await asyncio.start_server(app.handle, cfg.listen_host, cfg.listen_port)
+    await mon.start()                     # the monitor runs whenever pretty runs
+
+    def on_term():                        # systemctl stop/restart: keep the monitor lines,
+        mon.save()                        # then exit as before (BPQ sees the sessions drop)
+        os._exit(0)
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, on_term)
     logging.info("prettybpq for %s on http://%s:%d/", cfg.callsign, cfg.listen_host,
                  cfg.listen_port)
     async with server:
@@ -174,6 +182,7 @@ async def serve(cfg, secrets_):
             await term.disconnect()
             if mon.want_on:
                 await mon.stop()
+            mon.save()
 
 
 def main():

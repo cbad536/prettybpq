@@ -1,6 +1,23 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 
+// ---- skins ------------------------------------------------------------------------------
+// Colour schemes, picked in the top bar and remembered per browser. Blue (the original) and
+// Green follow the system's light/dark setting; Light and Dark are fixed.
+const SKINS = ["blue", "green", "light", "dark"];
+function setSkin(name) {
+  if (!SKINS.includes(name)) name = "blue";
+  document.documentElement.dataset.skin = name;
+  $("skin").value = name;
+  try { localStorage.setItem("pretty.skin", name); } catch {}
+}
+{
+  let saved = "blue";
+  try { saved = localStorage.getItem("pretty.skin") || "blue"; } catch {}
+  setSkin(saved);
+}
+$("skin").addEventListener("change", () => setSkin($("skin").value));
+
 async function api(path, body) {
   const opts = body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json", "X-Pretty": "1" },
@@ -161,6 +178,9 @@ function el(tag, cls, text) {
 }
 const timeFmt = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
 
+// Some chat clients post automatic status lines like "V2.4 > $TH:IDL11-13-2026 11:05".
+const STATUS_PING_RE = /^V[\d.]+ > \$TH:/;
+
 // Every chat line is also kept here (the newest MAX_CHAT_EVENTS), so lines trimmed from the
 // screen or hidden by "Hide grey lines" can be shown again.
 const MAX_CHAT_EVENTS = 1500;
@@ -173,7 +193,9 @@ function addEvent(ev) {
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 function renderEvent(ev) {
-  const li = el("li", ev.kind + (ev.own ? " own" : ""));
+  // Automatic status lines are grey (like joins and leaves) and hidden with them.
+  const ping = ev.kind === "message" && STATUS_PING_RE.test(ev.text);
+  const li = el("li", ev.kind + (ev.own ? " own" : "") + (ping ? " ping" : ""));
   li.append(el("span", "time", timeFmt.format(new Date(ev.t * 1000))));
   if (ev.kind === "message") {
     const call = el("span", "call", ev.call);
@@ -235,8 +257,6 @@ function showUsers(users) {
   }
 }
 
-// Some chat clients post automatic status lines like "V2.4 > $TH:IDL11-13-2026 11:05".
-const STATUS_PING_RE = /^V[\d.]+ > \$TH:/;
 // Chat tones only when a conversation starts: a message from someone else after at least
 // five minutes with no messages (anyone's, including mine; status lines don't count).
 const CHAT_QUIET_MS = 5 * 60 * 1000;

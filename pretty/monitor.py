@@ -5,9 +5,15 @@ client sends "BPQTermTCP", then a monitor-control line, and BPQ then sends each 
   FF 1B <'[' for TX, 0x11 for RX> <decoded text, lines split by CR> FE
 and, on request, its port list as  FF FF <n>|<port> <description>|...
 Read-only: pretty sends nothing else on this session, so it never changes anything in BPQ.
+
+The monitor runs whenever pretty runs, with or without a browser open. The last KEEP_LINES lines
+(as shown on screen: a frame's header and its info lines each count) are kept, sent to every
+browser that opens the page, and saved in pretty's state folder so they survive a restart.
 """
 import asyncio
+import json
 import logging
+import os
 import re
 
 from .config import Config
@@ -22,6 +28,8 @@ MONITOR_CONTROL = b"\\\\\\\\7fffffffffffffff 81 1 1 0 0 1 1\r"
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 HEADER_RE = re.compile(r"^(\d\d:\d\d:\d\d)([TR]) (.*)$")
 MAX_BUF = 64 * 1024
+KEEP_LINES = 300
+SAVE_DELAY = 10            # seconds: the history file is written at most this often
 
 
 class MonitorError(Exception):
@@ -32,7 +40,11 @@ class MonitorService:
     def __init__(self, cfg: Config, bpq_user: str, bpq_password: str):
         self.cfg = cfg
         self._user, self._password = bpq_user, bpq_password
-        self.hub = EventHub(keep=2000)
+        self.hub = EventHub(keep=None)    # trimmed here by screen lines, see _trim
+        self.history_path = cfg.state_dir / "monitor.json"
+        self._lines = 0
+        self._save_handle: asyncio.TimerHandle | None = None
+        self._load()
         self.state = "stopped"          # stopped | starting | running | reconnecting
         self.ports: list[dict] = []
         self.want_on = False
@@ -45,6 +57,48 @@ class MonitorService:
     def _set_state(self, state: str) -> None:
         self.state = state
         self.hub.publish({"kind": "state", **self.snapshot()})
+
+    # ---- history ------------------------------------------------------------------------
+    @staticmethod
+    def _count(ev: dict) -> int:
+        return 1 + len(ev.get("info") or []) if ev.get("kind") == "frame" else 1
+
+    def _event(self, kind: str, **data) -> None:
+        self.hub.event(kind, **data)
+        self._trim()
+        if not self._save_handle:
+            self._save_handle = asyncio.get_running_loop().call_later(SAVE_DELAY, self.save)
+
+    def _trim(self) -> None:
+        events = self.hub.events
+        self._lines = sum(map(self._count, events))
+        while len(events) > 1 and self._lines > KEEP_LINES:
+            self._lines -= self._count(events.popleft())
+
+    def _load(self) -> None:
+        try:
+            events = json.loads(self.history_path.read_text())
+            events = [e for e in events if isinstance(e, dict) and isinstance(e.get("id"), int)]
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError) as e:
+            log.warning("monitor: history not loaded (%s)", e)
+            return
+        self.hub.restore(events)
+        self._trim()
+
+    def save(self) -> None:
+        """Write the kept lines to the state folder (small; atomic replace)."""
+        if self._save_handle:
+            self._save_handle.cancel()
+            self._save_handle = None
+        try:
+            self.history_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.history_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(list(self.hub.events)))
+            os.replace(tmp, self.history_path)
+        except OSError as e:
+            log.warning("monitor: history not saved (%s)", e)
 
     # ---- user actions -------------------------------------------------------------------
     async def start(self) -> None:
@@ -77,19 +131,19 @@ class MonitorService:
             try:
                 reader, self._writer = await self._login()
                 self._set_state("running")
-                self.hub.event("note", text="Monitoring all radio ports.")
+                self._event("note", text="Monitoring all radio ports.")
                 backoff = 5
                 await self._read(reader)
             except (OSError, MonitorError, asyncio.TimeoutError) as e:
                 log.warning("monitor: %s", e)
-                self.hub.event("note", text=f"Monitor connection problem: {e}")
+                self._event("note", text=f"Monitor connection problem: {e}")
             finally:
                 if self._writer:
                     self._writer.close()
                 self._writer = None
             if not self.want_on:
                 break
-            self.hub.event("note", text=f"Monitor stopped by BPQ; retrying in {backoff} s.")
+            self._event("note", text=f"Monitor stopped by BPQ; retrying in {backoff} s.")
             self._set_state("reconnecting")
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 300)
@@ -177,7 +231,7 @@ class MonitorService:
             time, tr, head = m.groups()
         else:
             time, tr, head = "", "T" if colour == 0x5B else "R", lines[0]
-        self.hub.event("frame", time=time, dir=tr, head=head, info=lines[1:])
+        self._event("frame", time=time, dir=tr, head=head, info=lines[1:])
 
     def _ports(self, entries: list[str]) -> None:
         ports = []

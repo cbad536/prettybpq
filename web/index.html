@@ -27,6 +27,12 @@
       <button class="tab" data-tab="bbs">BBS<span id="bbs-badge" class="badge" hidden></span></button>
       <button class="tab" data-tab="mon">Monitor</button>
     </nav>
+    <select id="skin" class="skin" title="Colours" aria-label="Colours">
+      <option value="blue">Blue</option>
+      <option value="green">Green</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
     <button id="sound" class="link" title="Sound for new chat messages and new mail to you">🔔 Sound</button>
     <button id="logout" class="link">Log out</button>
   </header>
@@ -35,7 +41,7 @@
     <div class="chat-main">
       <div class="chat-bar">
         <span id="chat-state" class="pill">Not in chat</span>
-        <label class="tick" title="Hide joins, leaves and connection notes; untick to see them again">
+        <label class="tick" title="Hide joins, leaves, connection notes and automatic status lines; untick to see them again">
           <input type="checkbox" id="hide-grey"> Hide grey lines</label>
         <button id="join">Join chat</button>
       </div>
@@ -85,7 +91,9 @@
     </div>
     <pre id="mon-screen" class="screen" aria-live="off"></pre>
     <p class="hint mon-hint">Every frame BPQ sends (TX) or hears (RX) on its radio ports, as BPQ
-      decodes it. Read only: the monitor never sends anything to the node or the radio.</p>
+      decodes it. Read only: the monitor never sends anything to the node or the radio. It runs
+      whenever pretty runs; the last 300 lines are kept, also after a restart. Clear empties
+      this screen only.</p>
   </main>
 
   <main id="bbs" class="bbs view" hidden>
