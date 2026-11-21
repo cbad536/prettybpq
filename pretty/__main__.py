@@ -166,9 +166,11 @@ async def serve(cfg, secrets_):
     app = App(cfg, secrets_, chat, term, bbs, mon)
     server = await asyncio.start_server(app.handle, cfg.listen_host, cfg.listen_port)
     await mon.start()                     # the monitor runs whenever pretty runs
+    if chat.was_joined:                   # in chat when pretty stopped: rejoin
+        await chat.join()
 
-    def on_term():                        # systemctl stop/restart: keep the monitor lines,
-        mon.save()                        # then exit as before (BPQ sees the sessions drop)
+    def on_term():                        # systemctl stop/restart: keep the chat history,
+        chat.hub.save()                   # then exit as before (BPQ sees the sessions drop)
         os._exit(0)
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, on_term)
     logging.info("prettybpq for %s on http://%s:%d/", cfg.callsign, cfg.listen_host,
@@ -178,11 +180,11 @@ async def serve(cfg, secrets_):
             await server.serve_forever()
         finally:
             if chat.want_joined:
-                await chat.leave()
+                await chat.leave(remember=False)
             await term.disconnect()
             if mon.want_on:
                 await mon.stop()
-            mon.save()
+            chat.hub.save()
 
 
 def main():

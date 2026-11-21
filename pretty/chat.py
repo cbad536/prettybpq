@@ -70,7 +70,10 @@ class ChatService:
         self.state = "left"               # left | joining | joined | reconnecting
         self.want_joined = False
         self.users: list[dict] = []
-        self.hub = EventHub()
+        self.hub = EventHub(path=cfg.state_dir / "chat.json")   # history survives a restart
+        # Whether the user wants to be in chat, kept across restarts: pretty rejoins at start
+        # if it was in chat when it stopped. Only Join/Leave in the UI change it.
+        self._joined_flag = cfg.state_dir / "chat-joined"
         self._task: asyncio.Task | None = None
         self._tn: BPQTelnet | None = None
         self._last_send = 0.0
@@ -92,13 +95,31 @@ class ChatService:
         return {"state": self.state, "users": self.users, "mycall": self.mycall}
 
     # ---- user actions -------------------------------------------------------------------
+    @property
+    def was_joined(self) -> bool:
+        return self._joined_flag.exists()
+
+    def _remember(self, joined: bool) -> None:
+        try:
+            if joined:
+                self._joined_flag.parent.mkdir(parents=True, exist_ok=True)
+                self._joined_flag.touch()
+            else:
+                self._joined_flag.unlink(missing_ok=True)
+        except OSError as e:
+            log.warning("chat: can't remember joined/left (%s)", e)
+
     async def join(self) -> None:
         self.want_joined = True
+        self._remember(True)
         if not self._task or self._task.done():
             self._task = asyncio.create_task(self._run())
 
-    async def leave(self) -> None:
+    async def leave(self, remember: bool = True) -> None:
+        """Leave chat. remember=False (pretty shutting down) keeps "rejoin at start"."""
         self.want_joined = False
+        if remember:
+            self._remember(False)
         tn = self._tn
         if tn and tn.writer:
             try:

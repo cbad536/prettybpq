@@ -7,13 +7,11 @@ and, on request, its port list as  FF FF <n>|<port> <description>|...
 Read-only: pretty sends nothing else on this session, so it never changes anything in BPQ.
 
 The monitor runs whenever pretty runs, with or without a browser open. The last KEEP_LINES lines
-(as shown on screen: a frame's header and its info lines each count) are kept, sent to every
-browser that opens the page, and saved in pretty's state folder so they survive a restart.
+(as shown on screen: a frame's header and its info lines each count) are kept in memory and sent
+to every browser that opens the page.
 """
 import asyncio
-import json
 import logging
-import os
 import re
 
 from .config import Config
@@ -29,7 +27,6 @@ _CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 HEADER_RE = re.compile(r"^(\d\d:\d\d:\d\d)([TR]) (.*)$")
 MAX_BUF = 64 * 1024
 KEEP_LINES = 300
-SAVE_DELAY = 10            # seconds: the history file is written at most this often
 
 
 class MonitorError(Exception):
@@ -41,10 +38,7 @@ class MonitorService:
         self.cfg = cfg
         self._user, self._password = bpq_user, bpq_password
         self.hub = EventHub(keep=None)    # trimmed here by screen lines, see _trim
-        self.history_path = cfg.state_dir / "monitor.json"
         self._lines = 0
-        self._save_handle: asyncio.TimerHandle | None = None
-        self._load()
         self.state = "stopped"          # stopped | starting | running | reconnecting
         self.ports: list[dict] = []
         self.want_on = False
@@ -66,39 +60,12 @@ class MonitorService:
     def _event(self, kind: str, **data) -> None:
         self.hub.event(kind, **data)
         self._trim()
-        if not self._save_handle:
-            self._save_handle = asyncio.get_running_loop().call_later(SAVE_DELAY, self.save)
 
     def _trim(self) -> None:
         events = self.hub.events
         self._lines = sum(map(self._count, events))
         while len(events) > 1 and self._lines > KEEP_LINES:
             self._lines -= self._count(events.popleft())
-
-    def _load(self) -> None:
-        try:
-            events = json.loads(self.history_path.read_text())
-            events = [e for e in events if isinstance(e, dict) and isinstance(e.get("id"), int)]
-        except FileNotFoundError:
-            return
-        except (OSError, ValueError) as e:
-            log.warning("monitor: history not loaded (%s)", e)
-            return
-        self.hub.restore(events)
-        self._trim()
-
-    def save(self) -> None:
-        """Write the kept lines to the state folder (small; atomic replace)."""
-        if self._save_handle:
-            self._save_handle.cancel()
-            self._save_handle = None
-        try:
-            self.history_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.history_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(list(self.hub.events)))
-            os.replace(tmp, self.history_path)
-        except OSError as e:
-            log.warning("monitor: history not saved (%s)", e)
 
     # ---- user actions -------------------------------------------------------------------
     async def start(self) -> None:
