@@ -158,6 +158,7 @@ echo "     pretty asks the five things it needs to interact with BPQ: your calls
 echo "     password, a password for pretty's web page, and BPQ's http (web) and telnet ports."
 echo "     Does NOT modify BPQ config."
 if [ -n "$FOUND" ]; then echo "     (found $FOUND)"; fi
+echo
 echo "  2) Quick start (recommended for a new station): installs BPQ and pretty and writes"
 echo "     simple configs for BPQ, assuming many defaults. Customize later directly in BPQ."
 echo
