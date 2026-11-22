@@ -34,8 +34,9 @@ cd ~/prettybpq && ./install.sh
 
 ```
   1) BPQ is already configured and operating: add pretty.
-     Pretty requires the callsign, bpq password, pretty password, http port, and
-     telnet port to interact with BPQ. BPQ's configuration will NOT be modified.
+     pretty asks the five things it needs to interact with BPQ: your callsign, the BPQ
+     password, a password for pretty's web page, and BPQ's http (web) and telnet ports.
+     Does NOT modify BPQ parameters.
   2) Quick start (recommended for a new station): installs BPQ and pretty and writes
      simple configs for BPQ, assuming many defaults. Customize later directly in BPQ.
 ```

@@ -154,8 +154,9 @@ echo
 echo "prettybpq installer"
 echo
 echo "  1) BPQ is already configured and operating: add pretty."
-echo "     Pretty requires the callsign, bpq password, pretty password, http port, and"
-echo "     telnet port to interact with BPQ. BPQ's configuration will NOT be modified."
+echo "     pretty asks the five things it needs to interact with BPQ: your callsign, the BPQ"
+echo "     password, a password for pretty's web page, and BPQ's http (web) and telnet ports."
+echo "     Does NOT modify BPQ parameters."
 if [ -n "$FOUND" ]; then echo "     (found $FOUND)"; fi
 echo "  2) Quick start (recommended for a new station): installs BPQ and pretty and writes"
 echo "     simple configs for BPQ, assuming many defaults. Customize later directly in BPQ."
