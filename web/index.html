@@ -32,6 +32,7 @@
       <option value="green">Green</option>
       <option value="light">Light</option>
       <option value="dark">Dark</option>
+      <option value="pink">Pink</option>
     </select>
     <button id="sound" class="link" title="Sound for new chat messages and new mail to you">🔔 Sound</button>
     <button id="logout" class="link">Log out</button>
@@ -118,7 +119,7 @@
     <div class="bbs-split">
       <div class="bbs-list" id="bbs-list-wrap">
         <table class="msgs">
-          <thead><tr><th>#</th><th>Date</th><th title="Type and status">T/S</th>
+          <thead><tr><th>#</th><th>Date</th><th title="When it reached this BBS or was written here (your time)">Time</th><th title="Type and status">T/S</th>
             <th>From</th><th>To</th><th>Subject</th><th class="num">Size</th></tr></thead>
           <tbody id="bbs-rows"></tbody>
         </table>
@@ -141,11 +142,18 @@
               <button role="menuitem" data-kill="from">Kill all from me</button>
               <button role="menuitem" data-kill="to">Kill all to me</button>
               <button role="menuitem" data-kill="old">Kill all older than 1 day</button>
+              <button role="menuitem" data-kill="from-call">Kill all from…</button>
+              <button role="menuitem" data-kill="to-call">Kill all to…</button>
+              <button role="menuitem" data-kill="at-call">Kill all @ BBS…</button>
               <p class="menu-note">“All” means the messages in the list as shown now
                 (view and filter).</p>
             </div>
           </span>
           <span id="kill-confirm" class="confirm" hidden>
+            <label id="kill-ask" class="confirm" hidden><span id="kill-ask-label"></span>
+              <input id="kill-call" class="kill-call" list="kill-calls" autocomplete="off"
+                     spellcheck="false" placeholder="call" aria-label="Callsign"></label>
+            <datalist id="kill-calls"></datalist>
             <span id="kill-text"></span>
             <button id="kill-yes" class="danger-solid">Kill it</button>
             <button id="kill-no" class="secondary">Keep</button>

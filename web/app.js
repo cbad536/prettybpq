@@ -3,8 +3,8 @@ const $ = (id) => document.getElementById(id);
 
 // ---- skins ------------------------------------------------------------------------------
 // Colour schemes, picked in the top bar and remembered per browser. Blue (the original) and
-// Green follow the system's light/dark setting; Light and Dark are fixed.
-const SKINS = ["blue", "green", "light", "dark"];
+// Green and Pink follow the system's light/dark setting; Light and Dark are fixed.
+const SKINS = ["blue", "green", "light", "dark", "pink"];
 function setSkin(name) {
   if (!SKINS.includes(name)) name = "blue";
   document.documentElement.dataset.skin = name;
@@ -34,6 +34,7 @@ function showLogin() {
   if (termSource) { termSource.close(); termSource = null; }
   if (monSource) { monSource.close(); monSource = null; }
   clearInterval(mailTimer); mailTimer = null;
+  clearInterval(bbsTimer); bbsTimer = null;
   $("app").hidden = true; $("login").hidden = false; $("pw").focus();
 }
 $("login-form").addEventListener("submit", async (e) => {
@@ -140,6 +141,8 @@ function startMailCheck() {
   clearInterval(mailTimer);
   checkMail();
   mailTimer = setInterval(checkMail, MAIL_CHECK_MS);
+  clearInterval(bbsTimer);
+  bbsTimer = setInterval(bbsAutoRefresh, BBS_WATCH_MS);
 }
 
 // ---- chat -------------------------------------------------------------------------------
@@ -320,7 +323,7 @@ function showTab(name) {
   try { localStorage.setItem("pretty.tab", name); } catch {}
   if (name === "term") { screen.scrollTop = screen.scrollHeight; $("term-text").focus(); }
   else if (name === "mon") monScreen.scrollTop = monScreen.scrollHeight;
-  else if (name === "bbs") { if (!bbsLoaded) bbsLoad(); }
+  else if (name === "bbs") bbsLoad(bbsLoaded);   // quietly if the list is already there
   else { log.scrollTop = log.scrollHeight; trimLog(); }
 }
 
@@ -481,9 +484,14 @@ async function bbsLoad(quiet) {
     $("bbs-empty").textContent = data.error || "Couldn't load the message list.";
     return;
   }
+  const before = bbsMessages.find(m => m.num === bbsSelected);
   bbsMessages = data.messages;
   bbsLoaded = true;
   bbsRender();
+  if (KILL_BY[killKind]) askKill(killKind);    // keep a "Kill all from …" count current
+  const after = bbsMessages.find(m => m.num === bbsSelected);
+  if (before && after && before.status !== after.status && !$("pane-read").hidden &&
+      $("kill-confirm").hidden) bbsOpen(bbsSelected);   // its Type/Status header changed
   $("bbs-updated").textContent = "updated " + timeFmt.format(new Date());
   if (mailTimer) checkMail();                 // keep the unread count in step
 }
@@ -500,7 +508,9 @@ function bbsRender() {
     const ts = el("span", "ts " + m.status, m.type + m.status);
     ts.title = `${TYPE_TEXT[m.type] || m.type}, ${STATUS_TEXT[m.status] || m.status}`;
     const tdTs = el("td"); tdTs.append(ts);
-    tr.append(el("td", "num", m.num), el("td", "hide-narrow", m.date), tdTs, el("td", "", m.from),
+    const rx = m.rx ? new Date(m.rx * 1000) : null;   // when it reached this BBS (or was written)
+    tr.append(el("td", "num", m.num), el("td", "hide-narrow", rx ? dayFmt(rx) : m.date),
+              el("td", "hide-narrow", rx ? timeFmt.format(rx) : ""), tdTs, el("td", "", m.from),
               el("td", "hide-narrow", m.at ? `${m.to}@${m.at}` : m.to),
               el("td", "subj", m.subject), el("td", "num hide-narrow", m.size));
     tbody.append(tr);
@@ -548,10 +558,14 @@ async function bbsOpen(num) {
   if (row && row.status === "N") bbsLoad(true);     // BPQ may now show it as read
 }
 
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dayFmt = (d) => `${String(d.getDate()).padStart(2, "0")}-${MONTH_NAMES[d.getMonth()]}`;  // like BPQ's, local
+
 // kill: this message, or a group from the list as shown, always with an inline confirmation
 const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9,
                  Nov: 10, Dec: 11 };
 function msgDate(m) {              // BPQ lists "13-Nov" (UTC), no year: assume the last 12 months
+  if (m.rx) return m.rx * 1000;
   const [d, mon] = m.date.split("-");
   const now = new Date();
   let y = now.getUTCFullYear();
@@ -563,7 +577,18 @@ function shownMessages() {         // exactly what the list shows now: view, fil
   return bbsMessages.filter(m => shown.has(m.num) && m.status !== "K");
 }
 const mycallBase = () => ($("station").textContent || "").toUpperCase();
-let killTargets = [];
+let killTargets = [], killKind = null;
+const baseCall = (c) => c.toUpperCase().split("-")[0];
+const KILL_BY = {                  // the "Kill all from/to/@ …" options: which column, how it matches
+  "from-call": { label: "Kill all from", what: "from", col: (m) => m.from },
+  "to-call": { label: "Kill all to", what: "to", col: (m) => m.to },
+  "at-call": { label: "Kill all @", what: "@", col: (m) => m.at },
+};
+function killMatch(kind, m, call) {   // N0CALL matches every SSID, N0CALL-5 only that one;
+  const v = (KILL_BY[kind].col(m) || "").toUpperCase();     // @ W1AW also matches W1AW.#NE.USA...
+  if (kind === "at-call") return v === call || v.split(".")[0] === call;
+  return call.includes("-") ? v === call : baseCall(v) === call;
+}
 
 function setKillMenu(open) {
   $("kill-menu").hidden = !open;
@@ -571,15 +596,35 @@ function setKillMenu(open) {
 }
 function askKill(kind) {
   setKillMenu(false);
+  killKind = kind;
   const me = mycallBase();
   let list, what;
-  if (kind === "one") { list = bbsMessages.filter(m => m.num === bbsSelected); what = `message #${bbsSelected}`; }
+  $("kill-ask").hidden = !KILL_BY[kind];
+  if (KILL_BY[kind]) {
+    const by = KILL_BY[kind], call = $("kill-call").value.trim().toUpperCase();
+    $("kill-ask-label").textContent = by.label;
+    const dl = $("kill-calls");
+    if (document.activeElement !== $("kill-call")) {       // suggestions: the calls in the list
+      dl.replaceChildren();
+      for (const c of [...new Set(shownMessages().map(by.col).filter(Boolean))].sort())
+        dl.append(Object.assign(document.createElement("option"), { value: c }));
+    }
+    list = call ? shownMessages().filter(m => killMatch(kind, m, call)) : [];
+    what = `${by.what} ${call}`;
+    if (!call) {
+      killTargets = [];
+      $("kill-text").textContent = "";
+      $("kill-yes").hidden = true;
+      $("kill-confirm").hidden = false; $("kill-split").hidden = true;
+      return;
+    }
+  } else if (kind === "one") { list = bbsMessages.filter(m => m.num === bbsSelected); what = `message #${bbsSelected}`; }
   else if (kind === "from") { list = shownMessages().filter(m => m.from.split("-")[0] === me); what = `from ${me}`; }
   else if (kind === "to") { list = shownMessages().filter(m => m.to.split("-")[0] === me); what = `to ${me}`; }
   else {
     const now = new Date();
     const cutoff = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 86400e3;
-    list = shownMessages().filter(m => msgDate(m) < cutoff);
+    list = shownMessages().filter(m => m.rx ? m.rx * 1000 < now - 86400e3 : msgDate(m) < cutoff);
     what = "older than 1 day";
   }
   if (kind === "one" && !list.length) list = [{ num: bbsSelected }];
@@ -599,7 +644,9 @@ function askKill(kind) {
   }
   $("kill-confirm").hidden = false; $("kill-split").hidden = true;
 }
-function closeKill() { $("kill-confirm").hidden = true; $("kill-split").hidden = false; killTargets = []; }
+function closeKill() {
+  $("kill-confirm").hidden = true; $("kill-split").hidden = false; killTargets = []; killKind = null;
+}
 
 $("read-kill").addEventListener("click", () => askKill("one"));
 $("kill-more").addEventListener("click", (e) => {
@@ -607,7 +654,16 @@ $("kill-more").addEventListener("click", (e) => {
   setKillMenu($("kill-menu").hidden);
 });
 for (const item of document.querySelectorAll("#kill-menu [data-kill]"))
-  item.addEventListener("click", () => askKill(item.dataset.kill));
+  item.addEventListener("click", () => {
+    $("kill-call").value = "";
+    askKill(item.dataset.kill);
+    if (KILL_BY[item.dataset.kill]) $("kill-call").focus();
+  });
+$("kill-call").addEventListener("input", () => { if (KILL_BY[killKind]) askKill(killKind); });
+$("kill-call").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !$("kill-yes").hidden) $("kill-yes").click();
+  else if (e.key === "Escape") closeKill();
+});
 document.addEventListener("click", (e) => { if (!e.target.closest("#kill-split")) setKillMenu(false); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") setKillMenu(false); });
 $("kill-no").addEventListener("click", closeKill);
@@ -667,6 +723,7 @@ $("compose").addEventListener("submit", async (e) => {
   $("c-status").className = "status ok";
   $("c-status").textContent = `Saved to the BBS for ${msg.to}` +
     (attachments.length ? ` with ${attachments.length} attachment${attachments.length > 1 ? "s" : ""}.` : ".");
+  bbsWatch();
   bbsLoad(true);
 });
 
@@ -747,9 +804,10 @@ $("bbs-forward").addEventListener("click", async () => {
     const { status, data } = await api("/api/bbs/forward", {});
     if (status !== 200) return bbsStatus(data.error || "Couldn't start forwarding.", true);
     if (!data.started.length) return bbsStatus("Nothing is waiting to forward.");
+    bbsWatch();
     bbsStatus("Forwarding started: " + data.started.map(q =>
       `${q.bbs} (${q.msgs} msg${q.msgs === 1 ? "" : "s"})`).join(", ") +
-      ". Messages show F (forwarded) once sent; Refresh to check.");
+      ". Messages change to F (forwarded) here once sent.");
   } finally { $("bbs-forward").disabled = false; }
 });
 $("bbs-refresh").addEventListener("click", async () => {
@@ -758,6 +816,20 @@ $("bbs-refresh").addEventListener("click", async () => {
   try { await bbsLoad(true); if (bbsSelected) await bbsOpen(bbsSelected); }
   finally { b.disabled = false; b.textContent = "Refresh"; }
 });
+
+// While the BBS tab is open, the list refreshes itself so status changes (N -> F once a message
+// is forwarded, new mail, ...) show up: every 30 s, every 10 s for 5 minutes after Send or
+// Forward now. Local requests to BPQ's WebMail only; nothing goes over the air.
+const BBS_REFRESH_MS = 30e3, BBS_WATCH_MS = 10e3, BBS_WATCH_FOR = 5 * 60e3;
+let bbsWatchUntil = 0, bbsLastAuto = 0, bbsTimer = null;
+function bbsWatch() { bbsWatchUntil = Date.now() + BBS_WATCH_FOR; }
+function bbsAutoRefresh() {       // runs every BBS_WATCH_MS while logged in (startMailCheck)
+  if ($("bbs").hidden || document.hidden || !bbsLoaded) return;
+  const every = Date.now() < bbsWatchUntil ? BBS_WATCH_MS : BBS_REFRESH_MS;
+  if (Date.now() - bbsLastAuto < every - 500) return;
+  bbsLastAuto = Date.now();
+  bbsLoad(true).catch(() => {});
+}
 
 // ---- start ------------------------------------------------------------------------------
 let uiVersion = null;

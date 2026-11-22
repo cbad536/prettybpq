@@ -9,10 +9,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import calendar
 import html
 import logging
 import re
 import secrets
+import time
 import urllib.parse
 import urllib.request
 
@@ -40,6 +42,11 @@ MAX_ATTACH = 100 * 1024      # BPQ WebMail can't download files over 100K; links
 B2_HEADER_RE = re.compile(r"^(MID|Date|Type|From|To|Cc|Subject|Mbo|Body|File): ?(.*)$")
 DISPOSITION_RE = re.compile(r'filename="([^"]*)"')
 
+MAIL_KEY_RE = re.compile(r"M[0-9A-F]{12}")
+RX_RE = re.compile(r'name=RX value="(\d{1,2})-(\w{3}) (\d{2}):(\d{2})Z"')
+MONTHS = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug",
+                                      "Sep", "Oct", "Nov", "Dec"), 1)}
+
 
 class BBSError(Exception):
     pass
@@ -53,6 +60,8 @@ class WebMail:
         self._key: str | None = None
         self._lock = asyncio.Lock()
         self._fwd_lock = asyncio.Lock()
+        self._mail_key: str | None = None
+        self._rx: dict[int, tuple] = {}      # num -> (from, to, subject, rx time or None)
 
     def __repr__(self):
         return f"<WebMail {self.base}>"
@@ -103,7 +112,48 @@ class WebMail:
         if view not in VIEWS:
             raise BBSError(f"unknown view {view!r}")
         page = await self._call(self._get, f"/WebMail/{VIEWS[view]}?{{key}}")
-        return parse_list(page)
+        msgs = parse_list(page)
+        await self._call(self._add_rx_times, msgs)
+        return msgs
+
+    # ---- received times (Mail Mgmt's message details page, read-only) -------------------
+    def _add_rx_times(self, msgs: list[dict]) -> None:
+        """Give each row 'rx': when it reached this BBS (or was written here), as Unix seconds.
+        WebMail's list has only the date, so the time comes from Mail Mgmt's MsgDetails page,
+        once per message: it never changes, so it is kept (with From/To/Subject, in case BPQ
+        renumbers). Opening the details page doesn't mark a message read or change anything."""
+        for m in msgs:
+            ident = (m["from"], m["to"], m["subject"])
+            cached = self._rx.get(m["num"])
+            if not cached or cached[:3] != ident:
+                try:
+                    rx = self._rx_time(m["num"])
+                except BBSError as e:              # times are a nicety: show the list anyway
+                    log.warning("couldn't read message times: %s", e)
+                    return
+                cached = self._rx[m["num"]] = (*ident, rx)
+            m["rx"] = cached[3]
+
+    def _rx_time(self, num: int) -> int | None:
+        for attempt in (1, 2):
+            if not self._mail_key:
+                self._mail_signon()
+            page = self._http(f"/Mail/MsgDetails?{self._mail_key}", str(int(num)).encode())
+            if f"<h4>Message {int(num)}</h4>" in page:
+                m = RX_RE.search(page)
+                return rx_epoch(*m.groups()) if m else None
+            self._mail_key = None                  # expired key: sign on again, once
+        return None
+
+    def _mail_signon(self) -> None:
+        m = MAIL_KEY_RE.search(self._http("/Mail/Header"))    # from BPQ's own host: no login
+        if not m:
+            form = urllib.parse.urlencode({"user": self._user, "password": self._password})
+            m = MAIL_KEY_RE.search(self._http("/Mail/Signon?Mail", form.encode(),
+                                              "application/x-www-form-urlencoded"))
+        if not m:
+            raise BBSError("Mail Mgmt sign-on failed")
+        self._mail_key = m.group()
 
     async def read(self, num: int) -> dict:
         page = await self._call(self._get, f"/WebMail/WM?{{key}}&{int(num)}")
@@ -184,6 +234,23 @@ class WebMail:
 
 
 # ---- parsing -----------------------------------------------------------------------------
+def rx_epoch(day: str, mon: str, hh: str, mm: str, now: float | None = None) -> int | None:
+    """BPQ's '22-Nov 00:59Z' (UTC, no year) as Unix seconds: the latest such time that isn't
+    in the future (a day's grace for clock skew)."""
+    if mon not in MONTHS:
+        return None
+    now = time.time() if now is None else now
+    year = time.gmtime(now).tm_year
+    for y in (year, year - 1):
+        try:
+            t = calendar.timegm((y, MONTHS[mon], int(day), int(hh), int(mm), 0))
+        except (ValueError, OverflowError):
+            continue
+        if t <= now + 86400:
+            return t
+    return None
+
+
 def parse_list(page: str) -> list[dict]:
     """Rows of the fixed-width list: '13-Nov PN  9238 N0CALL  N0CALL  N1CALL  subject'."""
     out = []

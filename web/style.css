@@ -27,6 +27,20 @@
     color-scheme: dark;
   }
 }
+:root[data-skin="pink"] {
+  --bg: #fbf3f8; --panel: #fffafd; --text: #2b1630; --muted: #7a5a7f; --line: #eedbe9;
+  --accent: #7e3fa8; --accent-text: #fff; --own: #fde2f0; --ok: #15803d; --warn: #b45309;
+  --bad: #be123c; --hi: #ec4899;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-skin="pink"] {
+    --bg: #170f1a; --panel: #211526; --text: #f5e8f3; --muted: #b59bba; --line: #3a2741;
+    --accent: #c084fc; --accent-text: #1d0b28; --own: #4a1d3a; --ok: #4ade80; --warn: #fbbf24;
+    --bad: #fb7185; --hi: #f472b6;
+    color-scheme: dark;
+  }
+}
 :root[data-skin="light"] {
   --bg: #f3f3f3; --panel: #fff; --text: #141414; --muted: #5e5e5e; --line: #dcdcdc;
   --accent: #0f766e; --accent-text: #fff; --own: #eef6f5; --ok: #15803d; --warn: #b45309;
@@ -254,3 +268,6 @@ a.btn-link { background: var(--accent); color: var(--accent-text); text-decorati
 .screen .tx { color: var(--accent); }
 .screen .info { color: var(--muted); padding-left: 2ch; }
 .mon-hint { margin: .3rem 16px .6rem; }
+
+/* bbs: the call box in "Kill all from/to/@ …" */
+.kill-call { width: 8rem; padding: .3rem .5rem; text-transform: uppercase; }
