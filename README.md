@@ -4,6 +4,10 @@ A friendlier web UI for a [linbpq](https://www.cantab.net/users/john.wiseman/Doc
 BPQ chat, the BBS (read, write and send mail), a node terminal and a radio monitor (every frame
 sent and received on BPQ's radio ports), in the browser.
 
+**Project workflow:** use the [Issues](https://github.com/cbad536/prettybpq/issues) tab for all
+bugs, feature requests, anything. Claude will handle them and do the coding. Pull requests are
+not accepted or necessary.
+
 pretty talks to BPQ only through BPQ's own telnet, FBB and web ports. It never changes BPQ's files
 or settings. The Monitor tab uses BPQ's FBB port (`FBBPORT` in the Telnet port of `bpq32.cfg`, 8011
 by default) the way BPQTermTCP does; it only listens.
