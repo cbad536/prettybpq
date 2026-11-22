@@ -158,6 +158,9 @@ async def check(cfg, secrets_):
     return 0
 
 
+REJOIN_DELAY = 5          # seconds after start before rejoining chat
+
+
 async def serve(cfg, secrets_):
     chat = ChatService(cfg, secrets_.get("bpq_user"), secrets_.get("bpq_password"))
     term = TerminalService(cfg, secrets_.get("bpq_user"), secrets_.get("bpq_password"))
@@ -166,8 +169,12 @@ async def serve(cfg, secrets_):
     app = App(cfg, secrets_, chat, term, bbs, mon)
     server = await asyncio.start_server(app.handle, cfg.listen_host, cfg.listen_port)
     await mon.start()                     # the monitor runs whenever pretty runs
-    if chat.was_joined:                   # in chat when pretty stopped: rejoin
-        await chat.join()
+    if chat.was_joined:                   # in chat when pretty stopped: rejoin, after a short
+        async def rejoin():               # wait so BPQ has cleared the old chat session
+            await asyncio.sleep(REJOIN_DELAY)
+            if not chat.want_joined and chat.was_joined:   # nobody joined/left meanwhile
+                await chat.join()
+        rejoin_task = asyncio.create_task(rejoin())   # noqa: F841 (keep a reference)
 
     def on_term():                        # systemctl stop/restart: keep the chat history,
         chat.hub.save()                   # then exit as before (BPQ sees the sessions drop)
