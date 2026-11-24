@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 VIEWS = {"all": "WMALL", "personal": "WMP", "bulls": "WMB", "nts": "WMT", "mine": "WMMine",
          "sent": "WMfromMe", "received": "WMtoMe"}
 KEY_RE = re.compile(r"\bW[0-9A-F]{8}\b")
+PAGE_KEY_RE = re.compile(r"/WebMail/WMLogout\?(W[0-9A-F]{8})\b")   # the session's own nav link
 ROW_RE = re.compile(r"<a href=/WebMail/WM\?W[0-9A-F]{8}&(\d+)>\s*\d+</a> (.*)$")
 FIELD_RE = re.compile(r"""<input[^>]*\bname='?(\w+)'?[^>]*\bvalue=(?:'([^']*)'|"([^"]*)")""")
 TEXTAREA_RE = re.compile(r"<textarea[^>]*>(.*?)</textarea>", re.S)
@@ -90,16 +91,34 @@ class WebMail:
         self._key = m.group()
         return page
 
+    def _stale(self, page: str) -> bool:
+        """Whether BPQ no longer knows our session key. From another host an expired key gets
+        the sign-on form back. From BPQ's own machine there's no sign-on check: BPQ quietly
+        starts a new session, whose key appears in the page's links, and that session ignores
+        the list view (every view lists all messages)."""
+        if SIGNON_RE.search(page):
+            return True
+        m = PAGE_KEY_RE.search(page)
+        return bool(m) and m.group(1) != self._key
+
     def _get(self, path: str, **kw) -> str:
         """GET/POST a WebMail page with the session key, signing on again if it has expired."""
+        if kw.get("data") is not None:
+            # A form post (sending mail) is never repeated, so check the key before posting.
+            if not self._key or self._stale(self._http(f"/WebMail/WMB?{self._key}")):
+                self._signon()
+            page = self._http(path.replace("{key}", self._key), **kw)
+            if self._stale(page):
+                self._key = None
+                raise BBSError("WebMail didn't accept the session")
+            return page
         for attempt in (1, 2):
             if not self._key:
                 self._signon()
             page = self._http(path.replace("{key}", self._key), **kw)
-            # An expired key gets the sign-on form back. (BPQ skips the key check for requests
-            # from its own machine, so this only triggers when BPQ is on another host.)
-            if not SIGNON_RE.search(page):
+            if not self._stale(page):
                 return page
+            log.info("WebMail session expired: signing on again")
             self._key = None                     # sign on again and retry once
         raise BBSError("WebMail didn't accept the session")
 
