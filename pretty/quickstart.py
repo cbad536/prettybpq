@@ -136,6 +136,7 @@ def make_bpq32(s):
 ; unless you run quickstart again (which asks first and backs up this file).
 
 SIMPLE                          ; sensible defaults for everything not set below
+MINQUAL=100                     ; add nodes of quality 100+ (SIMPLE's default drops relayed ones)
 NODECALL={call}-2
 NODEALIAS={alias('', call)}
 L4WINDOW=7                      ; NET/ROM (level 4) window: frames in flight per circuit
@@ -175,8 +176,8 @@ PORT
  PERSIST=205
  SLOTTIME=50
  TXTAIL=1
- QUALITY=192
- MINQUAL=50
+ QUALITY=192                    ; neighbors heard here: relayed nodes arrive at quality x 192/256
+ MINQUAL=50                     ; send nodes of quality 50 and up in broadcasts on this port
  MAXFRAME=4                     ; up to 4 frames before waiting for an ack (faster mail)
  FRACK=9000
  RESPTIME=40
