@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 from .bbs import BBSError, WebMail
+from . import sysinfo
 from .chat import ChatService
 from .config import Config, Secrets
 from .terminal import TerminalService
@@ -195,6 +196,8 @@ class App:
             return Response.json(self.term.snapshot())
         if req.path == "/api/mon/state":
             return Response.json(self.mon.snapshot())
+        if req.path == "/api/info":
+            return Response.json(await asyncio.to_thread(sysinfo.gather, self.cfg))
         if req.method != "POST":
             return Response.json({"error": "not found"}, 404)
         if req.path == "/api/chat/join":

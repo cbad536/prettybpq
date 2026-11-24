@@ -409,7 +409,7 @@ function setTermState(ev) {
   $("term-connect").textContent = ev.state === "disconnected" ? "Connect" : "Disconnect";
   $("term-connect").className = ev.state === "disconnected" ? "" : "secondary";
   $("term-text").disabled = $("term-send").disabled = !on;
-  for (const c of document.querySelectorAll("#quick .chip")) c.disabled = !on;
+  for (const c of document.querySelectorAll("#quick .chip:not(.local)")) c.disabled = !on;
   $("term-text").placeholder = on ? "Type a command, Enter to send (↑/↓ for history)"
                                   : "Connect to use the node";
 }
@@ -469,12 +469,79 @@ $("term-text").addEventListener("keydown", (e) => {
   histPos = Math.max(0, Math.min(history.length, histPos + (e.key === "ArrowUp" ? -1 : 1)));
   $("term-text").value = history[histPos] || "";
 });
-for (const chip of document.querySelectorAll("#quick .chip")) {
+for (const chip of document.querySelectorAll("#quick .chip:not(.local)")) {
   chip.addEventListener("click", () => {
     if (chip.dataset.cmd) termSend(chip.dataset.cmd);
     else { $("term-text").value = chip.dataset.fill; $("term-text").focus(); }
   });
 }
+
+// Station info (issue #7): pretty answers this itself, from this computer and BPQ's own
+// web pages; nothing goes to the node's command line, so it works while disconnected too.
+function fmtBytes(n) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n >= 10 || i === 0 ? Math.round(n) : n.toFixed(1)} ${units[i]}`;
+}
+function textBar(frac, width = 20) {
+  const n = Math.round(Math.max(0, Math.min(1, frac)) * width);
+  return "▕" + "█".repeat(n) + "░".repeat(width - n) + "▏";
+}
+function infoLine(label, value, extra) {
+  const line = el("div", "pinfo", label.padEnd(16) + value);
+  if (extra) line.append(extra);
+  screen.append(line);
+}
+async function showStationInfo() {
+  $("pinfo").disabled = true;
+  let res;
+  try { res = await api("/api/info"); } finally { $("pinfo").disabled = false; }
+  const { status, data } = res;
+  screenAtBottom = true;
+  if (partialLine) { partialLine.remove(); partialLine = null; }
+  if (status !== 200) { infoLine("Station info", data.error || "not available"); return; }
+  const h = data.host, p = data.pretty, b = data.bpq;
+  const head = el("div", "pinfo head",
+                  `── Station info: ${data.callsign} · ${timeFmt.format(new Date())} ──`);
+  screen.append(head);
+  infoLine("This computer", [h.hostname, h.lan_ip || "no LAN address"].join(" · "));
+  infoLine("  System", `${h.os} · kernel ${h.kernel}`);
+  if (h.uptime) infoLine("  Uptime", h.uptime + (h.load
+    ? ` · load ${h.load.join(" ")} (${h.cpus} CPU${h.cpus === 1 ? "" : "s"})` : ""));
+  if (h.memory) {
+    const used = h.memory.total - h.memory.available;
+    infoLine("  Memory", `${fmtBytes(used)} of ${fmtBytes(h.memory.total)} used  `,
+             el("span", "bar", textBar(used / h.memory.total)));
+  }
+  if (h.disk) {
+    const used = h.disk.total - h.disk.free;
+    infoLine("  Disk", `${fmtBytes(used)} of ${fmtBytes(h.disk.total)} used  `,
+             el("span", "bar", textBar(used / h.disk.total)));
+  }
+  if (h.cpu_temp == null) infoLine("  CPU temp", "not available on this machine");
+  else {
+    const t = h.cpu_temp;     // a bar from 30 °C to 85 °C (a Pi throttles at about 80-85)
+    const cls = t >= 75 ? "bar hot" : t >= 60 ? "bar warm" : "bar";
+    infoLine("  CPU temp", `${t.toFixed(1)} °C`.padEnd(10), el("span", cls, textBar((t - 30) / 55)));
+  }
+  infoLine("pretty", `${p.version} · Python ${p.python} · up ${p.uptime}`);
+  const where = b.same_machine ? "on this computer" : `at ${b.host}`;
+  if (b.error) infoLine("BPQ node", `${where} · ${b.error}`);
+  else {
+    infoLine("BPQ node", [b.version ? `linbpq ${b.version}` : null, where,
+                          b.uptime ? `up ${b.uptime}` : null, b.nodes].filter(Boolean).join(" · "));
+    for (const port of b.ports || []) {
+      const nb = (port.neighbors || []).map(n =>
+        `${n.call} (${n.linked ? "linked" : "not linked"}, quality ${n.quality})`).join(", ");
+      infoLine(`  Port ${port.port}`, `${port.driver.padEnd(8)} ${port.id}` +
+                                      (nb ? ` · neighbor ${nb}` : ""));
+    }
+  }
+  while (screen.childElementCount > MAX_SCREEN_LINES) screen.firstChild.remove();
+  screen.scrollTop = screen.scrollHeight;
+}
+$("pinfo").addEventListener("click", showStationInfo);
 
 // ---- monitor ----------------------------------------------------------------------------
 // Every frame BPQ sends or hears on its radio ports, from BPQ's own monitor (read only).
