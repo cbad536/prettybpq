@@ -44,11 +44,14 @@
         <span id="chat-state" class="pill">Not in chat</span>
         <label class="tick" title="Hide joins, leaves, connection notes and automatic status lines; untick to see them again">
           <input type="checkbox" id="hide-grey"> Hide grey lines</label>
+        <button id="users-toggle" class="secondary" title="Show or hide the list of stations in chat">Hide stations</button>
         <button id="join">Join chat</button>
       </div>
       <ol id="log" class="log" aria-live="polite"></ol>
       <form id="say" class="say">
         <input id="text" autocomplete="off" maxlength="230" placeholder="Join chat to talk" disabled>
+        <button type="button" id="emoji" class="secondary" title="Emoji" aria-label="Emoji" aria-expanded="false">🙂</button>
+        <div id="emoji-pop" class="emoji-pop" hidden></div>
         <button id="send" disabled>Send</button>
       </form>
     </div>

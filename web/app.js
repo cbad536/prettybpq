@@ -168,10 +168,18 @@ function setState(s) {
   if (inChat) $("text").focus();
 }
 
+// Stations get colours in the order they first appear (the chat history replays oldest
+// first, so they stay much the same from one load to the next), from 12 hand-picked colours
+// that are easy to tell apart, readable on light and dark skins. A hash of the callsign gave
+// K4VBX and N4SD nearly the same colour (issue #8). Past 12 stations, the colours repeat.
+const CALL_COLORS = ["hsl(215 75% 52%)", "hsl(5 72% 50%)", "hsl(140 60% 38%)",
+                     "hsl(280 55% 55%)", "hsl(30 88% 46%)", "hsl(185 75% 36%)",
+                     "hsl(330 68% 52%)", "hsl(50 85% 38%)", "hsl(250 45% 58%)",
+                     "hsl(95 55% 38%)", "hsl(15 45% 42%)", "hsl(200 30% 48%)"];
+const callColors = new Map();
 function callColor(call) {
-  let h = 0;
-  for (const c of call) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return `hsl(${h} 60% 45%)`;
+  if (!callColors.has(call)) callColors.set(call, CALL_COLORS[callColors.size % CALL_COLORS.length]);
+  return callColors.get(call);
 }
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -248,6 +256,9 @@ function showUsers(users) {
   const ul = $("users");
   ul.replaceChildren();
   $("user-count").textContent = users.length ? `(${users.length})` : "";
+  usersCount = users.length;
+  if ($("chat").classList.contains("no-users"))
+    $("users-toggle").textContent = `Show stations${usersCount ? ` (${usersCount})` : ""}`;
   for (const u of users) {
     const li = el("li");
     const call = el("span", "call", u.call);
@@ -301,6 +312,54 @@ $("join").addEventListener("click", async () => {
   $("join").disabled = true;
   try { await api(state === "left" ? "/api/chat/join" : "/api/chat/leave", {}); }
   finally { $("join").disabled = false; }
+});
+
+// Stations list: hide it for more room (issue #5). Remembered per browser.
+let usersCount = 0;
+function setUsersHidden(on) {
+  $("chat").classList.toggle("no-users", on);
+  $("users-toggle").textContent = on ? `Show stations${usersCount ? ` (${usersCount})` : ""}`
+                                     : "Hide stations";
+  $("users-toggle").setAttribute("aria-pressed", on ? "true" : "false");
+  try { localStorage.setItem("pretty.hideUsers", on ? "1" : ""); } catch {}
+  trimLog();
+}
+$("users-toggle").addEventListener("click", () =>
+  setUsersHidden(!$("chat").classList.contains("no-users")));
+let hideUsersSaved = false;
+try { hideUsersSaved = localStorage.getItem("pretty.hideUsers") === "1"; } catch {}
+setUsersHidden(hideUsersSaved);
+
+// Emoji picker (issue #6): inserts at the cursor. Chat is UTF-8; an emoji is 4 bytes and
+// the server cuts lines by bytes, so a line of emojis holds fewer of them than letters.
+const EMOJIS = ["🙂", "😀", "😂", "😉", "😎", "🤔", "😮", "😢", "👍", "👎", "👋", "🙏",
+                "👏", "💪", "🎉", "❤️", "🔥", "⚡", "📻", "📡", "🛰️", "📶", "🔋", "🔧",
+                "☕", "🍺", "🌧️", "☀️", "❄️", "🌪️", "✅", "❌"];
+for (const e of EMOJIS) {
+  const b = el("button", "", e);
+  b.type = "button";
+  b.title = e;
+  $("emoji-pop").append(b);
+}
+function setEmojiOpen(on) {
+  $("emoji-pop").hidden = !on;
+  $("emoji").setAttribute("aria-expanded", on ? "true" : "false");
+}
+$("emoji").addEventListener("click", () => setEmojiOpen($("emoji-pop").hidden));
+$("emoji-pop").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const t = $("text");
+  if (t.disabled) { setEmojiOpen(false); return; }
+  const start = t.selectionStart ?? t.value.length, end = t.selectionEnd ?? start;
+  t.setRangeText(b.textContent, start, end, "end");
+  t.focus();
+});
+document.addEventListener("click", (e) => {
+  if (!$("emoji-pop").hidden && !e.target.closest("#emoji-pop, #emoji")) setEmojiOpen(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("emoji-pop").hidden) { setEmojiOpen(false); $("text").focus(); }
 });
 
 $("say").addEventListener("submit", async (e) => {

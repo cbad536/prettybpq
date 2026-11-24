@@ -29,7 +29,13 @@ IDLE_OUT_RE = re.compile(r"\*\*\* disconnected - idle time exceeded", re.I)
 # station's BBS user record, so BPQ stays the one place they're kept.
 NAME_PROMPT_RE = re.compile(r"enter your name", re.I)
 
-MAX_LINE = 230           # chatPaclen is usually 236
+MAX_LINE = 230           # bytes (UTF-8); chatPaclen is usually 236
+
+
+def clip_utf8(text: str, limit: int) -> str:
+    """The longest start of text that is at most limit bytes in UTF-8, cut between
+    characters (an emoji is 4 bytes, so the line limit counts bytes, not characters)."""
+    return text.encode("utf-8")[:limit].decode("utf-8", "ignore")
 MIN_SEND_GAP = 0.5       # seconds between lines we send
 USERS_REFRESH = 300      # seconds between automatic /U refreshes
 
@@ -141,7 +147,7 @@ class ChatService:
 
     async def send(self, text: str) -> str | None:
         """Send a line to chat. Returns an error message for the user, or None."""
-        text = " ".join(text.split())[:MAX_LINE]
+        text = clip_utf8(" ".join(text.split()), MAX_LINE)
         if not text:
             return None
         if self.state != "joined" or not self._tn:
