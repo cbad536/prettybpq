@@ -74,3 +74,7 @@ Your settings are kept: press Enter at the password prompt to keep the current o
 sudo systemctl restart prettybpq
 journalctl -u prettybpq -f
 ```
+
+## License
+
+MIT; see [LICENSE](LICENSE).
