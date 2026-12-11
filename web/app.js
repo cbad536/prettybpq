@@ -171,7 +171,7 @@ function setState(s) {
 // Stations get colours in the order they first appear (the chat history replays oldest
 // first, so they stay much the same from one load to the next), from 12 hand-picked colours
 // that are easy to tell apart, readable on light and dark skins. A hash of the callsign gave
-// K4VBX and N4SD nearly the same colour (issue #8). Past 12 stations, the colours repeat.
+// two regular stations nearly the same colour (issue #8). Past 12 stations, the colours repeat.
 const CALL_COLORS = ["hsl(215 75% 52%)", "hsl(5 72% 50%)", "hsl(140 60% 38%)",
                      "hsl(280 55% 55%)", "hsl(30 88% 46%)", "hsl(185 75% 36%)",
                      "hsl(330 68% 52%)", "hsl(50 85% 38%)", "hsl(250 45% 58%)",
