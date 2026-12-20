@@ -192,6 +192,10 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .bbs-gutter:hover, .bbs-gutter:focus-visible, .bbs-gutter.drag {
   background: var(--accent); outline: none; }
 .bbs-split.dragging { user-select: none; cursor: col-resize; }
+/* "Full screen": the open message alone, without the list or the BBS toolbar */
+.bbs.full .bbs-bar, .bbs.full .bbs-status, .bbs.full .bbs-list, .bbs.full .bbs-gutter {
+  display: none; }
+.bbs.full .bbs-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .msgs { width: 100%; border-collapse: collapse; font-size: .88rem; }
 .msgs th { position: sticky; top: 0; background: var(--panel); text-align: left;
            color: var(--muted); font-weight: 600; font-size: .75rem; text-transform: uppercase;

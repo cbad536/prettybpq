@@ -632,7 +632,22 @@ let bbsShowKilled = false, bbsCurrent = null;    // bbsCurrent: the message open
 
 function bbsShowPane(which) {
   for (const p of ["empty", "read", "compose"]) $("pane-" + p).hidden = p !== which;
+  if (which !== "read") setBbsFull(false);
 }
+
+// Full screen: the open message across the whole width and nearly all the height, for small
+// screens. Back to the list with the same button or Escape (also when the message closes).
+function setBbsFull(on) {
+  $("bbs").classList.toggle("full", on);
+  $("read-full").textContent = on ? "← Back to list" : "⤢ Full screen";
+  $("read-full").setAttribute("aria-pressed", on ? "true" : "false");
+  if (on) $("pane-read").scrollTop = 0;
+}
+$("read-full").addEventListener("click", () => setBbsFull(!$("bbs").classList.contains("full")));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("bbs").classList.contains("full") && $("kill-confirm").hidden &&
+      $("kill-menu").hidden) setBbsFull(false);
+});
 
 async function bbsLoad(quiet) {
   const ticket = ++bbsLoading;
