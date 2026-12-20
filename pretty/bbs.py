@@ -49,8 +49,26 @@ MONTHS = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", 
                                       "Sep", "Oct", "Nov", "Dec"), 1)}
 
 
+# BPQ answers a send with a pop-up either way: "Message Saved" (or "... added from WP"), or
+# a refusal ("Duplicate BID", "To: Call missing!"), which goes back to the form or, for
+# internet mail it doesn't allow, closes it.
+ALERT_RE = re.compile(r'<script>alert\("([^"]*)"\);\s*window\.(\w+)')
+MAX_TO = 255                 # BPQ WebMail's limit on the whole To field
+TO_SPLIT_RE = re.compile(r"[\s,;]+")
+
+
 class BBSError(Exception):
     pass
+
+
+def recipients(to: str) -> str:
+    """Addresses separated by commas, semicolons, spaces or any mix (issue #14), in BPQ
+    WebMail's form: separated by ';' (the only separator it splits on). Repeats dropped."""
+    out = []
+    for a in TO_SPLIT_RE.split(to.upper()):
+        if a and a not in out:
+            out.append(a)
+    return ";".join(out)
 
 
 class WebMail:
@@ -202,9 +220,12 @@ class WebMail:
 
     async def send(self, to: str, subject: str, body: str, mtype: str = "P",
                    bid: str = "", attachments: list | None = None) -> None:
-        to, subject = to.strip(), " ".join(subject.split())
+        to, subject = recipients(to), " ".join(subject.split())
         if not to or not subject:
             raise BBSError("To and Subject are both needed")
+        if len(to) > MAX_TO:
+            raise BBSError(f"Too many recipients: BPQ takes up to {MAX_TO} characters of "
+                           "addresses per message")
         if mtype not in ("P", "B", "T"):
             raise BBSError("Type must be P, B or T")
         files = []
@@ -220,9 +241,19 @@ class WebMail:
         fields = {"To": to, "Subj": subject, "Type": mtype, "BID": bid.strip(),
                   "Msg": body.replace("\r\n", "\n").replace("\n", "\r\n"), "Send": "Send"}
         data, ctype = multipart(fields, files)
-        page = await self._call(lambda: self._get("/WebMail/EMSave?{key}", data=data,
-                                                  ctype=ctype))
-        m = re.search(r"<h3[^>]*>(.*?)</h3>", page, re.S)
+
+        def post():
+            # Reading a message (or downloading its files) leaves that message's attachments
+            # in BPQ's WebMail session, and BPQ's send adds whatever the session holds to the
+            # new message (issue #13). Opening the New Message page, as a browser does before
+            # writing, empties it; both steps run under the one lock, so nothing comes between.
+            self._get("/WebMail/NewMsg?{key}")
+            return self._get("/WebMail/EMSave?{key}", data=data, ctype=ctype)
+        page = await self._call(post)
+        alert = ALERT_RE.search(page)
+        if alert and (alert.group(2) == "history" or "allow" in alert.group(1)):
+            raise BBSError("BPQ didn't send it: " + html.unescape(alert.group(1)).strip())
+        m = alert or re.search(r"<h3[^>]*>(.*?)</h3>", page, re.S)
         log.info("WebMail send to %s: %s", to, html.unescape(m.group(1)).strip() if m else "?")
 
 

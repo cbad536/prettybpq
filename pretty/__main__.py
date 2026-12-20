@@ -177,7 +177,7 @@ async def serve(cfg, secrets_):
         rejoin_task = asyncio.create_task(rejoin())   # noqa: F841 (keep a reference)
 
     def on_term():                        # systemctl stop/restart: keep the chat history,
-        chat.hub.save()                   # then exit as before (BPQ sees the sessions drop)
+        chat.save()                       # then exit as before (BPQ sees the sessions drop)
         os._exit(0)
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, on_term)
     logging.info("prettybpq for %s on http://%s:%d/", cfg.callsign, cfg.listen_host,
@@ -191,7 +191,7 @@ async def serve(cfg, secrets_):
             await term.disconnect()
             if mon.want_on:
                 await mon.stop()
-            chat.hub.save()
+            chat.save()
 
 
 def main():

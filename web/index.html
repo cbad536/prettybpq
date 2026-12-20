@@ -120,7 +120,7 @@
       <button id="bbs-compose">Compose</button>
     </div>
     <p id="bbs-status" class="bbs-status" hidden></p>
-    <div class="bbs-split">
+    <div class="bbs-split" id="bbs-split">
       <div class="bbs-list" id="bbs-list-wrap">
         <table class="msgs">
           <thead><tr><th>#</th><th>Date</th><th title="When it reached this BBS or was written here (your time)">Time</th><th title="Type and status">T/S</th>
@@ -129,6 +129,8 @@
         </table>
         <p id="bbs-empty" class="empty" hidden>No messages.</p>
       </div>
+      <div class="bbs-gutter" id="bbs-gutter" role="separator" tabindex="0"
+           aria-label="Resize the message list" title="Drag to resize; double-click to reset"></div>
 
       <section class="pane" id="pane-empty">
         <p class="empty">Pick a message to read it, or Compose a new one.</p>
@@ -137,6 +139,8 @@
       <section class="pane" id="pane-read" hidden>
         <div class="pane-bar">
           <button id="read-reply">Reply</button>
+          <button id="read-fwd" class="secondary"
+                  title="Send this message on to someone else, with its attachments">Forward</button>
           <span class="split" id="kill-split">
             <button id="read-kill" class="secondary danger">Kill</button>
             <button id="kill-more" class="secondary danger" aria-haspopup="menu"
@@ -172,7 +176,7 @@
         <form id="compose" class="compose">
           <h2 id="compose-title">New message</h2>
           <label>To <input id="c-to" required autocomplete="off" spellcheck="false"
-                 placeholder="CALL or CALL@BBS, e.g. W1AW@W1AW"></label>
+                 placeholder="CALL or CALL@BBS, e.g. W1AW@W1AW; several separated by , ; or spaces"></label>
           <label>Subject <input id="c-subj" required maxlength="60" autocomplete="off"></label>
           <div class="row">
             <label>Type <select id="c-type">

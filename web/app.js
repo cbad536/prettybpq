@@ -252,6 +252,36 @@ let hideGreySaved = false;
 try { hideGreySaved = localStorage.getItem("pretty.hideGrey") === "1"; } catch {}
 setHideGrey(hideGreySaved);
 
+// Idle times (issue #11) count from each station's last real message: BPQ's own idle time
+// restarts on automatic status lines too. pretty knows who spoke since heardSince (when it
+// joined chat, unless it has stayed in since): someone it hasn't heard since then has been
+// quiet at least that long. Redrawn every half minute so the times move on.
+const IDLE_SHOWN_MAX = 72 * 3600;
+let chatUsers = [], heardSince = null, serverSkew = 0;
+function fmtIdle(s) {
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+function idleText(u) {
+  const now = Date.now() / 1000 + serverSkew;
+  if (u.said && (!heardSince || u.said >= heardSince)) {
+    const idle = now - u.said;
+    if (idle >= IDLE_SHOWN_MAX) return "idle > 3 days";
+    return idle < 120 ? "active" : `idle ${fmtIdle(idle)}`;
+  }
+  if (!heardSince) return null;            // no idea yet (not in chat)
+  const quiet = now - heardSince;          // nothing heard from them since then
+  if (quiet >= IDLE_SHOWN_MAX) return "idle > 3 days";
+  return quiet < 120 ? null : `idle > ${fmtIdle(quiet)}`;
+}
+function setUsers(ev) {
+  chatUsers = ev.users || [];
+  if ("heard_since" in ev) heardSince = ev.heard_since;
+  if (ev.now) serverSkew = ev.now - Date.now() / 1000;
+  showUsers(chatUsers);
+}
+setInterval(() => { if (chatUsers.length) showUsers(chatUsers); }, 30e3);
+
 function showUsers(users) {
   const ul = $("users");
   ul.replaceChildren();
@@ -265,8 +295,7 @@ function showUsers(users) {
     call.style.fontWeight = 650;
     call.style.color = callColor(u.call);
     li.append(call, el("span", "name", " " + u.name));
-    const idle = u.idle < 120 ? "active" : `idle ${Math.round(u.idle / 60)} min`;
-    li.append(el("div", "meta", [u.qth, `via ${u.node}`, u.topic, idle].filter(Boolean).join(" · ")));
+    li.append(el("div", "meta", [u.qth, `via ${u.node}`, u.topic, idleText(u)].filter(Boolean).join(" · ")));
     ul.append(li);
   }
 }
@@ -284,11 +313,15 @@ function connect() {
     if (ev.kind === "state") {
       setState(ev.state);
       if (ev.mycall) mycall = ev.mycall;
-      if (ev.users) showUsers(ev.users);
-      if (ev.state === "left") showUsers([]);
-    } else if (ev.kind === "users") showUsers(ev.users);
+      if (ev.users) setUsers(ev);
+      if (ev.state === "left") setUsers({ users: [] });
+    } else if (ev.kind === "users") setUsers(ev);
     else {
       addEvent(ev);
+      if (ev.kind === "message" && !STATUS_PING_RE.test(ev.text)) {
+        const u = chatUsers.find(x => x.call === ev.call);
+        if (u && !(u.said >= ev.t)) { u.said = ev.t; showUsers(chatUsers); }
+      }
       if (ev.kind === "message" && !STATUS_PING_RE.test(ev.text)) {
         // The stream replays recent history when it (re)connects: those lines only set the
         // clock (by their own time); live lines use the time they arrive.
@@ -382,14 +415,14 @@ function showTab(name) {
   try { localStorage.setItem("pretty.tab", name); } catch {}
   if (name === "term") { screen.scrollTop = screen.scrollHeight; $("term-text").focus(); }
   else if (name === "mon") monScreen.scrollTop = monScreen.scrollHeight;
-  else if (name === "bbs") bbsLoad(bbsLoaded);   // quietly if the list is already there
+  else if (name === "bbs") { bbsSplitRestore(); bbsLoad(bbsLoaded); }   // quietly if the list is already there
   else { log.scrollTop = log.scrollHeight; trimLog(); }
 }
 
 // ---- terminal ---------------------------------------------------------------------------
 let termSource = null, termState = "disconnected", screenAtBottom = true;
 const screen = $("screen");
-const MAX_SCREEN_LINES = 2000;
+const MAX_SCREEN_LINES = 300;            // terminal and monitor: older lines drop off (issue #12)
 screen.addEventListener("scroll", () => {
   screenAtBottom = screen.scrollHeight - screen.scrollTop - screen.clientHeight < 40;
 });
@@ -594,7 +627,8 @@ const STATUS_TEXT = { N: "not read", Y: "read", F: "forwarded", K: "killed", H: 
                       D: "delivered", "$": "bulletin, being forwarded" };
 const TYPE_TEXT = { P: "personal", B: "bulletin", T: "NTS traffic" };
 let bbsView = "all", bbsMessages = [], bbsSelected = null, bbsLoaded = false, bbsLoading = 0;
-let bbsShowKilled = false;
+let bbsSplitRestore = () => {};
+let bbsShowKilled = false, bbsCurrent = null;    // bbsCurrent: the message open in the read pane
 
 function bbsShowPane(which) {
   for (const p of ["empty", "read", "compose"]) $("pane-" + p).hidden = p !== which;
@@ -651,7 +685,7 @@ $("bbs-rows").addEventListener("click", (e) => {
 });
 
 async function bbsOpen(num) {
-  bbsSelected = num;
+  bbsSelected = num; bbsCurrent = null;
   for (const tr of $("bbs-rows").children) tr.classList.toggle("sel", Number(tr.dataset.num) === num);
   closeKill(); setKillMenu(false);
   bbsShowPane("read");
@@ -661,6 +695,7 @@ async function bbsOpen(num) {
   const { status, data } = await api("/api/bbs/msg?n=" + num);
   if (bbsSelected !== num) return;
   if (status !== 200) { $("read-body").textContent = data.error || "Couldn't load it."; return; }
+  bbsCurrent = data;
   if (mailTimer) checkMail();                 // reading may have cleared an unread
   const h = data.headers, dl = $("read-hdrs");
   for (const [label, key] of [["Subject", "Title"], ["From", "From"], ["To", "To"],
@@ -807,16 +842,32 @@ $("kill-yes").addEventListener("click", async () => {
   } finally { $("kill-yes").disabled = false; closeKill(); }
 });
 
-// compose and reply
-function bbsCompose(title, to = "", subject = "", type = "P") {
+// compose, reply and forward (issue #13). A new message and a reply start with no
+// attachments; Forward brings the original's files, shown in the list like any other, so
+// they can be removed. (pretty also clears BPQ's WebMail session before sending: reading a
+// message used to leave its files there, and they went out with the next message unseen.)
+function bbsCompose(title, to = "", subject = "", type = "P", body = "", files = []) {
   $("compose-title").textContent = title;
   $("c-to").value = to; $("c-subj").value = subject; $("c-type").value = type;
-  $("c-bid").value = ""; $("c-body").value = "";
-  attachments = []; showAttachments();
+  $("c-bid").value = ""; $("c-body").value = body;
+  attachments = files; showAttachments();
   $("c-status").textContent = ""; $("c-status").className = "status";
-  $("c-send").disabled = false;
   bbsShowPane("compose");
-  (to ? $("c-body") : $("c-to")).focus();
+  const b = $("c-body");
+  b.setSelectionRange(0, 0); b.scrollTop = 0;
+  (to ? b : $("c-to")).focus();
+}
+function quoted(msg) {             // the original, quoted below the reply, to trim as wanted
+  const h = msg.headers;
+  const lines = msg.body.split("\n").map(l => l ? "> " + l : ">");
+  return `\n\n${h["Date/Time"] ? `On ${h["Date/Time"]} ` : ""}${h.From || "they"} wrote:\n` +
+         lines.join("\n") + "\n";
+}
+function forwarded(msg) {
+  const h = msg.headers;
+  return "\n\n---------- Forwarded message ----------\n" +
+    [["From", h.From], ["To", h.To], ["Date", h["Date/Time"]], ["Subject", h.Title]]
+      .filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n") + "\n\n" + msg.body + "\n";
 }
 $("bbs-compose").addEventListener("click", () => {
   bbsSelected = null; bbsRender(); bbsCompose("New message");
@@ -826,7 +877,30 @@ $("read-reply").addEventListener("click", async () => {
   const { status, data } = await api("/api/bbs/replyform?n=" + num);
   if (status !== 200) { $("read-body").textContent = data.error || "Couldn't start a reply."; return; }
   const subj = /^re:/i.test(data.subject) ? data.subject : "Re: " + data.subject;
-  bbsCompose(`Reply to #${num}`, data.to, subj.slice(0, 60));
+  const msg = bbsCurrent && bbsCurrent.num === num ? bbsCurrent : null;
+  bbsCompose(`Reply to #${num}`, data.to, subj.slice(0, 60), "P", msg ? quoted(msg) : "");
+});
+$("read-fwd").addEventListener("click", async () => {
+  const msg = bbsCurrent;
+  if (!msg) return;
+  const b = $("read-fwd");
+  b.disabled = true;
+  try {
+    const files = [];
+    for (const a of msg.attachments) {         // fetched through pretty, as Download does
+      const r = await fetch(`/api/bbs/attachment?n=${msg.num}&i=${a.index}`);
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        bbsStatus(`Couldn't forward ${a.name}: ${err.error || r.status}`, true);
+        return;
+      }
+      const buf = new Uint8Array(await r.arrayBuffer());
+      files.push({ name: a.name, size: buf.length, data: toBase64(buf) });
+    }
+    const t = msg.headers.Title || "";
+    const subj = /^fwd?:/i.test(t) ? t : "Fwd: " + t;
+    bbsCompose(`Forward #${msg.num}`, "", subj.slice(0, 60), "P", forwarded(msg), files);
+  } finally { b.disabled = false; }
 });
 $("c-cancel").addEventListener("click", () => {
   if (bbsSelected) bbsOpen(bbsSelected); else bbsShowPane("empty");
@@ -859,6 +933,11 @@ const MAX_ATTACH = 100 * 1024;          // matches the server's limit (BPQ WebMa
 const WARN_ATTACH = 20 * 1024;
 const RF_BYTES_PER_MIN = 1600;          // about what a 1200-baud link managed in testing
 let attachments = [];
+function toBase64(buf) {
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+  return btoa(bin);
+}
 const attachTotal = () => attachments.reduce((n, a) => n + a.size, 0);
 function fmtSize(n) { return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`; }
 function fmtAir(n) {
@@ -892,14 +971,68 @@ function showAttachments() {
 $("c-attach").addEventListener("click", () => $("c-file-input").click());
 $("c-file-input").addEventListener("change", async () => {
   for (const f of $("c-file-input").files) {
-    const buf = new Uint8Array(await f.arrayBuffer());
-    let bin = "";
-    for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode(...buf.subarray(i, i + 8192));
-    attachments.push({ name: f.name, size: f.size, data: btoa(bin) });
+    attachments.push({ name: f.name, size: f.size, data: toBase64(new Uint8Array(await f.arrayBuffer())) });
   }
   $("c-file-input").value = "";
   showAttachments();
 });
+
+// The list and the message pane can be resized (issue #15): drag the bar between them, or
+// focus it and use the arrow keys; double-click puts it back. Side by side the list's width
+// is kept, stacked (narrow screens) its height; each remembered per browser.
+{
+  const split = $("bbs-split"), gutter = $("bbs-gutter");
+  const narrow = matchMedia("(max-width: 860px)");
+  const MIN = 120;                         // px left for either side
+  const prop = () => narrow.matches ? "--bbs-list-h" : "--bbs-list-w";
+  const key = () => "pretty.bbsSplit." + (narrow.matches ? "h" : "w");
+  function setSize(px, save) {
+    const r = split.getBoundingClientRect();
+    const total = narrow.matches ? r.height : r.width;
+    if (px == null || !total) { split.style.removeProperty(prop()); }
+    else {
+      px = Math.round(Math.max(MIN, Math.min(total - MIN - 7, px)));
+      split.style.setProperty(prop(), `${px}px`);
+    }
+    if (save) try {
+      if (px == null) localStorage.removeItem(key()); else localStorage.setItem(key(), String(px));
+    } catch {}
+  }
+  function restore() {
+    split.style.removeProperty("--bbs-list-w"); split.style.removeProperty("--bbs-list-h");
+    let saved = null;
+    try { saved = localStorage.getItem(key()); } catch {}
+    if (saved && !$("bbs").hidden) setSize(Number(saved), false);
+  }
+  const listSize = () => { const r = $("bbs-list-wrap").getBoundingClientRect();
+                           return narrow.matches ? r.height : r.width; };
+  gutter.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    gutter.setPointerCapture(e.pointerId);
+    const start = narrow.matches ? e.clientY : e.clientX, size = listSize();
+    split.classList.add("dragging"); gutter.classList.add("drag");
+    const move = (m) => setSize(size + (narrow.matches ? m.clientY : m.clientX) - start, false);
+    const up = () => {
+      gutter.removeEventListener("pointermove", move);
+      split.classList.remove("dragging"); gutter.classList.remove("drag");
+      setSize(listSize(), true);
+    };
+    gutter.addEventListener("pointermove", move);
+    gutter.addEventListener("pointerup", up, { once: true });
+    gutter.addEventListener("pointercancel", up, { once: true });
+  });
+  gutter.addEventListener("dblclick", () => setSize(null, true));
+  gutter.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    setSize(listSize() + step * (e.shiftKey ? 80 : 20), true);
+  });
+  narrow.addEventListener("change", restore);
+  window.addEventListener("resize", () => { const v = split.style.getPropertyValue(prop());
+                                            if (v) setSize(parseFloat(v), false); });
+  bbsSplitRestore = restore;
+}
 
 // views, filter, refresh
 for (const chip of document.querySelectorAll("#bbs-views .chip[data-view]")) {

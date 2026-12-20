@@ -5,7 +5,9 @@ QTH of its own: the stations list, including your own entry, always comes from B
 """
 import asyncio
 import html
+import json
 import logging
+import os
 import re
 import time
 import urllib.parse
@@ -28,6 +30,14 @@ IDLE_OUT_RE = re.compile(r"\*\*\* disconnected - idle time exceeded", re.I)
 # the next line sent becomes the name. pretty answers it with the name (and QTH) from the
 # station's BBS user record, so BPQ stays the one place they're kept.
 NAME_PROMPT_RE = re.compile(r"enter your name", re.I)
+
+# Some chat clients post automatic status lines like "V2.4 > $TH:IDL11-13-2026 11:05". BPQ
+# counts them as messages (its idle time restarts), so pretty works out idle times itself,
+# from the messages people type (issue #11). web/app.js has the same pattern.
+STATUS_PING_RE = re.compile(r"^V[\d.]+ > \$TH:")
+# pretty has heard every message since it last joined, unless it was out of chat longer
+# than this in between; then what it heard before doesn't tell who has spoken since.
+HEARD_GAP = 15 * 60
 
 MAX_LINE = 230           # bytes (UTF-8); chatPaclen is usually 236
 
@@ -88,6 +98,51 @@ class ChatService:
         self._users_expected = 0
         self._users_soon: asyncio.TimerHandle | None = None
         self._idle_out = False            # BPQ dropped us for being idle: rejoin quietly
+        # When each station last sent a real message (not an automatic status line), and
+        # since when pretty has been in chat without a long break, so it knows whether a
+        # station has been quiet since then. Kept in the state folder.
+        self._heard_path = cfg.state_dir / "chat-heard.json"
+        self.said: dict[str, float] = {}
+        self.heard_since: float | None = None
+        self._heard_last: float | None = None     # last time pretty was in chat
+        self._load_heard()
+
+    # ---- who said something when --------------------------------------------------------
+    def _load_heard(self) -> None:
+        try:
+            saved = json.loads(self._heard_path.read_text())
+            self.said = {str(k): float(v) for k, v in saved.get("said", {}).items()}
+            self.heard_since = saved.get("since")
+            self._heard_last = saved.get("last")
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, AttributeError, TypeError) as e:
+            log.warning("chat: %s not loaded (%s)", self._heard_path.name, e)
+        for ev in self.hub.events:                # the history may know some already
+            if ev.get("kind") == "message" and not STATUS_PING_RE.match(ev.get("text", "")):
+                self.said[ev["call"]] = max(self.said.get(ev["call"], 0), ev["t"])
+
+    def _save_heard(self) -> None:
+        try:
+            self._heard_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._heard_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"said": self.said, "since": self.heard_since,
+                                       "last": self._heard_last}))
+            os.replace(tmp, self._heard_path)
+        except OSError as e:
+            log.warning("chat: %s not saved (%s)", self._heard_path.name, e)
+
+    def save(self) -> None:
+        """Save the chat history and who-said-what-when (pretty stopping)."""
+        if self.state == "joined":
+            self._heard_last = time.time()
+        self.hub.save()
+        self._save_heard()
+
+    def _users_event(self) -> dict:
+        for u in self.users:
+            u["said"] = self.said.get(u["call"])
+        return {"users": self.users, "heard_since": self.heard_since, "now": time.time()}
 
     # ---- events to browsers -------------------------------------------------------------
     def _event(self, kind: str, **data) -> None:
@@ -98,7 +153,7 @@ class ChatService:
         self.hub.publish({"kind": "state", "state": state, "detail": detail})
 
     def snapshot(self) -> dict:
-        return {"state": self.state, "users": self.users, "mycall": self.mycall}
+        return {"state": self.state, "mycall": self.mycall, **self._users_event()}
 
     # ---- user actions -------------------------------------------------------------------
     @property
@@ -184,6 +239,11 @@ class ChatService:
                 greeting = await tn._read_quiet(10, quiet=1.5)
                 if NAME_PROMPT_RE.search(greeting):
                     await self._answer_name_prompt(tn)
+                now = time.time()
+                if (self.heard_since is None or self._heard_last is None
+                        or now - self._heard_last > HEARD_GAP):
+                    self.heard_since = now        # out of chat too long: start counting again
+                self._heard_last = now
                 self._set_state("joined")
                 for line in greeting.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
                     if not NAME_PROMPT_RE.search(line) and self._handle_line(line):
@@ -200,6 +260,9 @@ class ChatService:
                 log.warning("chat session: %s", e)
                 self._event("system", text=f"Chat connection problem: {e}")
             finally:
+                if self.state == "joined":
+                    self._heard_last = time.time()
+                    self._save_heard()
                 self._tn = None
                 await tn.close()
             if not self.want_joined:
@@ -233,6 +296,8 @@ class ChatService:
         await asyncio.sleep(2)
         while True:
             await self._send("/U")
+            self._heard_last = time.time()
+            self._save_heard()
             await asyncio.sleep(USERS_REFRESH)
 
     def _refresh_users_soon(self) -> None:
@@ -256,7 +321,7 @@ class ChatService:
             if len(self._users_block) >= self._users_expected or not m:
                 self.users = self._users_block
                 self._users_block = None
-                self.hub.publish({"kind": "users", "users": self.users})
+                self.hub.publish({"kind": "users", **self._users_event()})
             if m:
                 return False
         if not line.strip() or line.strip() == "Chat Keepalive":
@@ -275,6 +340,9 @@ class ChatService:
         m = MESSAGE_RE.match(line)
         if m:
             call, name, text = m.groups()
+            if not STATUS_PING_RE.match(text):
+                self.said[call] = time.time()
+                self._save_heard()
             self._event("message", call=call, name=name or "", text=text,
                         own=call.split("-")[0] == self.mycall)
             return False

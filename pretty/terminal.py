@@ -26,7 +26,7 @@ class TerminalService:
     def __init__(self, cfg: Config, bpq_user: str, bpq_password: str):
         self.cfg = cfg
         self._user, self._password = bpq_user, bpq_password
-        self.hub = EventHub(keep=2000)
+        self.hub = EventHub(keep=300)     # like the screen (issue #12)
         self.state = "disconnected"     # disconnected | connecting | connected
         self.at_node = True             # at the local node prompt vs. connected onward
         self.where = ""                 # what we're connected onward to, for the UI

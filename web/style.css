@@ -184,8 +184,14 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .bbs-status.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
 #bbs-filter { width: 11rem; padding: .35rem .6rem; }
 .bbs-split { flex: 1; min-height: 0; display: grid;
-             grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
-.bbs-list { overflow: auto; border-right: 1px solid var(--line); background: var(--panel); }
+             grid-template-columns: var(--bbs-list-w, minmax(0, 1.1fr)) 7px minmax(0, 1fr); }
+.bbs-list { overflow: auto; background: var(--panel); }
+/* the bar between the list and the message: drag (or arrow keys) to resize (issue #15) */
+.bbs-gutter { cursor: col-resize; touch-action: none; background: var(--line);
+              border-left: 3px solid var(--panel); border-right: 3px solid var(--bg); }
+.bbs-gutter:hover, .bbs-gutter:focus-visible, .bbs-gutter.drag {
+  background: var(--accent); outline: none; }
+.bbs-split.dragging { user-select: none; cursor: col-resize; }
 .msgs { width: 100%; border-collapse: collapse; font-size: .88rem; }
 .msgs th { position: sticky; top: 0; background: var(--panel); text-align: left;
            color: var(--muted); font-weight: 600; font-size: .75rem; text-transform: uppercase;
@@ -257,8 +263,11 @@ a.btn-link { background: var(--accent); color: var(--accent-text); text-decorati
              border-radius: 6px; padding: .2rem .7rem; font-size: .85rem; white-space: nowrap; }
 
 @media (max-width: 860px) {
-  .bbs-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1.2fr); }
-  .bbs-list { border-right: 0; border-bottom: 1px solid var(--line); }
+  .bbs-split { grid-template-columns: minmax(0, 1fr);
+               grid-template-rows: var(--bbs-list-h, minmax(0, 1fr)) 7px minmax(0, 1.2fr); }
+  .bbs-gutter { cursor: row-resize; border: 0; border-top: 3px solid var(--panel);
+                border-bottom: 3px solid var(--bg); }
+  .bbs-split.dragging { cursor: row-resize; }
   .msgs .hide-narrow { display: none; }
 }
 
