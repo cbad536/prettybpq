@@ -269,14 +269,18 @@ function addEvent(ev) {
 function renderEvent(ev) {
   // Automatic status lines are grey (like joins and leaves) and hidden with them.
   const ping = ev.kind === "message" && STATUS_PING_RE.test(ev.text);
-  const li = el("li", ev.kind + (ev.own ? " own" : "") + (ping ? " ping" : ""));
+  const li = el("li", ev.kind + (ev.own ? " own" : "") + (ping ? " ping" : "") +
+                     (ev.direct ? " direct" : ""));
   li.append(el("span", "time", timeFmt.format(new Date(ev.t * 1000))));
   if (ev.kind === "message") {
-    const call = el("span", "call", ev.call);
+    // "CALL:" for the topic, "CALL>" for a message to you alone (issues #20, #24); one you
+    // sent with /S shows who it went to.
+    const mark = ev.to ? ` → ${ev.to}>` : ev.direct ? ">" : ":";
+    const call = el("span", "call", ev.call + mark);
     call.style.color = callColor(ev.call);
     li.append(call, el("span", "name", ev.name), document.createTextNode(ev.text));
   } else if (ev.kind === "presence") {
-    li.append(document.createTextNode(`${ev.call} (${ev.name}) ${ev.text}`));
+    li.append(document.createTextNode(`${ev.call}${ev.name ? ` (${ev.name})` : ""} ${ev.text}`));
   } else {
     li.append(document.createTextNode(ev.text));
   }
@@ -390,7 +394,7 @@ function connect() {
         // clock (by their own time); live lines use the time they arrive.
         const live = Date.now() - streamOpened > 1500;
         const at = live ? Date.now() : ev.t * 1000;
-        if (live && !ev.own && at - lastChatMsg >= CHAT_QUIET_MS) chatSound();
+        if (live && !ev.own && (ev.direct || at - lastChatMsg >= CHAT_QUIET_MS)) chatSound();
         lastChatMsg = Math.max(lastChatMsg, at);
       }
     }

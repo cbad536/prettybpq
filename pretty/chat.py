@@ -19,8 +19,16 @@ from .telnet import BPQTelnet, TelnetError
 
 log = logging.getLogger(__name__)
 
-PRESENCE_RE = re.compile(r"^([A-Z0-9/]+(?:-\d{1,2})?)\s*: (.*?)\s*\*\*\* (.*)$")
+# A join or leave: "CALL : Name *** Joined Chat". BPQ keeps a name to one word, so a line with
+# spaces before *** is a message that happens to contain *** (someone pasting BPQ output).
+PRESENCE_RE = re.compile(r"^([A-Z0-9/]+(?:-\d{1,2})?)\s*: ([^\s*]*)\s*\*\*\* (.*)$")
 MESSAGE_RE = re.compile(r"^([A-Z0-9/]{3,9}(?:-\d{1,2})?)(?:\s+(.*?))?\s+: (.*)$")
+# A message sent to this station alone with /S CALL text arrives as "K1ABC  > text" (issue #24).
+DIRECT_RE = re.compile(r"^([A-Z0-9/]{3,9}(?:-\d{1,2})?)\s*> (.*)$")
+# With /T (time) on, BPQ starts each line with the time; pretty shows its own (issue #20).
+TIME_PREFIX_RE = re.compile(r"^\[?\d{1,2}:\d{2}(?::\d{2})?\]?\s+(?=\S)")
+# BPQ's welcome text and the station's own join line can come as one line.
+WELCOME_JOIN_RE = re.compile(r"^(.*/help for commands\.)(\S.*)$", re.I)
 USERS_HDR_RE = re.compile(r"^(\d+) Station\(s\) connected:")
 USER_RE = re.compile(r"^(\S+)\s+at\s+(\S+)\s+(.*?)\s*\[(.*?)\]\s*Idle for (\d+) seconds", re.I)
 LEFT_CHAT_RE = re.compile(r"returned to node|\*\*\* disconnected", re.I)
@@ -40,6 +48,9 @@ STATUS_PING_RE = re.compile(r"^V[\d.]+ > \$TH:")
 HEARD_GAP = 15 * 60
 
 MAX_LINE = 230           # bytes (UTF-8); chatPaclen is usually 236
+# After the user types a command (/U, /T, /H, ...), lines pretty doesn't otherwise recognise are
+# BPQ's reply: shown as text, not grey (issue #19). The window grows with each reply line.
+REPLY_WINDOW = 4.0       # seconds
 
 
 def clip_utf8(text: str, limit: int) -> str:
@@ -98,6 +109,8 @@ class ChatService:
         self._users_expected = 0
         self._users_soon: asyncio.TimerHandle | None = None
         self._idle_out = False            # BPQ dropped us for being idle: rejoin quietly
+        self._reply_until = 0.0           # lines until then are replies to the user's command
+        self._show_users = False          # the user typed /U: show its reply too
         # When each station last sent a real message (not an automatic status line), and
         # since when pretty has been in chat without a long break, so it knows whether a
         # station has been quiet since then. Kept in the state folder.
@@ -211,7 +224,15 @@ class ChatService:
         if word in ("/b", "/quit", "/bye"):
             await self.leave()
             return None
+        if word.startswith("/") and word != "/s":
+            self._reply_until = time.monotonic() + REPLY_WINDOW
+            self._show_users = word == "/u"
         await self._send(text)
+        parts = text.split(None, 2)
+        if word == "/s" and len(parts) == 3:
+            # BPQ doesn't echo a direct message back, so show it here (issue #20)
+            self._event("message", call=self.mycall, name="", text=parts[2], own=True,
+                        direct=True, to=parts[1].upper())
         if word in ("/n", "/q"):
             self._refresh_users_soon()     # show BPQ's updated name/QTH in the list
         return None
@@ -307,13 +328,19 @@ class ChatService:
         self._users_soon = loop.call_later(
             3, lambda: self._tn and asyncio.create_task(self._send("/U")))
 
+    def _reply(self, line: str) -> None:
+        self._reply_until = max(self._reply_until, time.monotonic() + 2)
+        self._event("reply", text=line)
+
     def _handle_line(self, line: str) -> bool:
         """Parse one line from the chat server. Returns True if we've left chat."""
         # Some chat clients send HTML-escaped text: don&#x27;t -> don't.
         line = html.unescape(line).rstrip()
         if self._users_block is not None:               # inside a /U listing
-            m = USER_RE.match(line.strip())
+            m = USER_RE.match(TIME_PREFIX_RE.sub("", line.strip(), 1))
             if m:
+                if self._show_users:
+                    self._reply(line)
                 call, node, nameqth, topic, idle = m.groups()
                 name, _, qth = nameqth.partition(", ")
                 self._users_block.append({"call": call, "node": node, "name": name,
@@ -321,14 +348,24 @@ class ChatService:
             if len(self._users_block) >= self._users_expected or not m:
                 self.users = self._users_block
                 self._users_block = None
+                self._show_users = False
                 self.hub.publish({"kind": "users", **self._users_event()})
             if m:
                 return False
         if not line.strip() or line.strip() == "Chat Keepalive":
             return False
+        m = WELCOME_JOIN_RE.match(line)
+        if m:
+            return self._handle_line(m.group(1)) or self._handle_line(m.group(2))
+        return self._handle_chat_line(line) or False
+
+    def _handle_chat_line(self, line: str, retry: bool = True) -> bool | None:
+        """A line outside a /U listing. Returns True if we've left chat."""
         m = USERS_HDR_RE.match(line)
         if m:
             self._users_block, self._users_expected = [], int(m.group(1))
+            if self._show_users:
+                self._reply(line)
             return False
         m = PRESENCE_RE.match(line)
         if m:
@@ -336,6 +373,14 @@ class ChatService:
             self._event("presence", call=call, name=name, text=what)
             if call.split("-")[0] != self.mycall:     # our own join is covered by the first /U
                 self._refresh_users_soon()
+            return False
+        m = DIRECT_RE.match(line)
+        if m:
+            call, text = m.groups()
+            self.said[call] = time.time()
+            self._save_heard()
+            self._event("message", call=call, name="", text=text,
+                        own=call.split("-")[0] == self.mycall, direct=True)
             return False
         m = MESSAGE_RE.match(line)
         if m:
@@ -346,11 +391,19 @@ class ChatService:
             self._event("message", call=call, name=name or "", text=text,
                         own=call.split("-")[0] == self.mycall)
             return False
+        if retry and TIME_PREFIX_RE.match(line):
+            return self._handle_chat_line(TIME_PREFIX_RE.sub("", line, 1), retry=False)
         if IDLE_OUT_RE.search(line):
             self._idle_out = True
             return True
         if LEFT_CHAT_RE.search(line):
             self._event("system", text=line)
             return True
+        if time.monotonic() < self._reply_until:
+            self._reply(line)
+            return False
+        # Shown grey. Logged so chat lines pretty doesn't recognise yet can be found and
+        # handled (issue #20: e.g. messages in other topics).
+        log.info("chat: grey line %r", line)
         self._event("system", text=line)
         return False
