@@ -1,7 +1,7 @@
 """Quickstart: a basic BPQ setup for a new station, plus pretty's own settings.
 
 This is the ONLY part of pretty that writes BPQ config files (bpq32.cfg, linmail.cfg,
-chatconfig.cfg). Before anything is written it shows a summary of the answers and which files it
+chatconfig.cfg, and chat's user list STUsers.txt). Before anything is written it shows a summary of the answers and which files it
 will create or replace, asks for an explicit "yes" (the full files, or a diff, are shown on
 request with "d", passwords masked), and copies the originals to a dated backup folder. Nothing
 else in pretty writes BPQ config.
@@ -9,7 +9,8 @@ else in pretty writes BPQ config.
 What it sets up: node CALL-2, BBS CALL-1, chat CALL-9, a KISS serial TNC on port 1, telnet/web
 access with one SYSOP login, and mail forwarding: everything not for this BBS goes to one
 neighbor BBS over port 1 (At calls NEIGHBOR|*, routes WW). Fine-tune later in BPQ.
-Chat links to the neighbor's chat node NEIGHBOR-9.
+Chat links to the neighbor's chat node NEIGHBOR-9. The station's own chat user starts with
+echo on (BPQ's default is off), so chat sends your own lines back and pretty shows them.
 """
 import difflib
 import getpass
@@ -26,7 +27,8 @@ from .web import hash_password
 CALL_RE = re.compile(r"^[A-Z0-9]{1,2}[0-9][A-Z0-9]{1,4}$")          # base callsign, no SSID
 CALL_SSID_RE = re.compile(r"^([A-Z0-9]{1,2}[0-9][A-Z0-9]{1,4})(?:-([0-9]|1[0-5]))?$")
 NEIGHBOR_DEFAULT_SSID = 2                     # neighbors' nodes are CALL-2, like ours
-FILES = ("bpq32.cfg", "linmail.cfg", "chatconfig.cfg")
+FILES = ("bpq32.cfg", "linmail.cfg", "chatconfig.cfg", "STUsers.txt")
+CHAT_ECHO = 0x0002            # BPQ chat's per-user flag u_echo: the user's own lines come back
 BBS_APPL, CHAT_APPL = 3, 2
 
 
@@ -317,6 +319,24 @@ def make_chatconfig(s):
 """
 
 
+def make_stusers(s, old=""):
+    """BPQ chat's user list (linbpq reads STUsers.txt from its own folder): the station with
+    echo on, and its name and QTH, as chat's /E, /N and /Q would save them. BPQ keeps the name
+    to its first word (the rest would be read as QTH). Other users' lines are kept as they are."""
+    name = s["name"].split()[0] if s["name"].split() else s["call"]
+    others = [line for line in old.splitlines()
+              if line.split(" ", 1)[0].upper() != s["call"].upper()]
+    mine = f"{s['call']} {CHAT_ECHO} {name} {s['qth']}".encode("utf-8").decode("latin-1")
+    return "".join(line + "\n" for line in others) + mine + "\n"     # written as latin-1
+
+
+def read_old(path):
+    try:
+        return path.read_text(encoding="latin-1")      # BPQ writes it byte for byte
+    except FileNotFoundError:
+        return ""
+
+
 USER_PW_RE = re.compile(r"^(\s*USER\s*=\s*[^,]*,)([^,]*)", re.M | re.I)
 BBSUSER_PW_RE = re.compile(r'^(\s*[A-Z0-9]+\s*=\s*"(?:[^"^]*\^){4})([^"^]*)', re.M)
 BBSUSER_CMS_RE = re.compile(r'^(\s*[A-Z0-9]+\s*=\s*"(?:[^"^]*\^){6})([^"^]*)', re.M)  # CMS password
@@ -352,7 +372,7 @@ def run(bpq_dir: Path, pretty_dir: Path, device=None, ports=(8010, 8011, 7777), 
     bpq_dir = bpq_dir.expanduser()
     print(f"""
 Basic BPQ setup for a new station. It writes these BPQ files in {bpq_dir}:
-  bpq32.cfg (node), linmail.cfg (BBS) and chatconfig.cfg (chat),
+  bpq32.cfg (node), linmail.cfg (BBS), chatconfig.cfg (chat) and STUsers.txt (chat users),
 plus pretty's own settings. We'll confirm before writing the config files.
 """)
     s = {"date": time.strftime("%Y-%m-%d"), "telnet_port": ports[0], "fbb_port": ports[1],
@@ -371,7 +391,7 @@ plus pretty's own settings. We'll confirm before writing the config files.
     s["device"] = device or ask_radio_device()
 
     new = {"bpq32.cfg": make_bpq32(s), "linmail.cfg": make_linmail(s),
-           "chatconfig.cfg": make_chatconfig(s)}
+           "chatconfig.cfg": make_chatconfig(s), "STUsers.txt": make_stusers(s, read_old(bpq_dir / "STUsers.txt"))}
     new = {k: re.sub(r" :$", " : ", v, flags=re.M) for k, v in new.items()}   # BPQ's own style
 
     nb = s["neighbor"]
@@ -382,7 +402,7 @@ plus pretty's own settings. We'll confirm before writing the config files.
             ("pretty password", "(set)"),
             ("Neighbor", f"{nb}, reached with C 1 {nb}-{s['neighbor_ssid']} then {s['neighbor_bbs_cmd']}"),
             ("Mail", f"everything not for this BBS is forwarded to {nb}"),
-            ("Chat", f"linked to {nb}-9"),
+            ("Chat", f"linked to {nb}-9; echo on, so your own lines show"),
             ("TNC (radio port 1)", s["device"]),
             ("Node / BBS / chat", f"{s['call']}-2 / {s['call']}-1 / {s['call']}-9"),
             ("BPQ ports", f"telnet {ports[0]}, web {ports[2]}")]
@@ -421,7 +441,8 @@ plus pretty's own settings. We'll confirm before writing the config files.
         print(f"Backed up {', '.join(existing)} to {backup}")
     for name, text in new.items():
         tmp = bpq_dir / (name + ".tmp")
-        tmp.write_text(text)
+        # STUsers.txt is kept byte for byte (BPQ's own separators aren't UTF-8)
+        tmp.write_text(text, encoding="latin-1" if name == "STUsers.txt" else None)
         tmp.chmod(0o600)                     # these hold the BPQ password
         tmp.replace(bpq_dir / name)
         print(f"Wrote {bpq_dir / name}")

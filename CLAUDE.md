@@ -44,7 +44,8 @@ paths, partners, services) are in CLAUDE.local.md, which is gitignored: keep the
   never shown in the UI after entry. Pretty's own web UI needs its own login so the stored BPQ
   credentials aren't usable by anyone who can reach the page.
 - The single exception is a **Quickstart** feature for setting up a new station, which writes BPQ config
-  files (bpq32.cfg, linmail.cfg, chatconfig.cfg). It must say very clearly, before anything is written,
+  files (bpq32.cfg, linmail.cfg, chatconfig.cfg, and STUsers.txt: chat's user list, with the
+  station's echo on). It must say very clearly, before anything is written,
   which files it will create or replace, require explicit confirmation, and back up the originals
   first. It shows a summary of the answers, one per line, not the whole files; the full files (or a
   diff) only on request ("d"). Config writing belongs in that one isolated module only.

@@ -7,7 +7,7 @@
 #      pretty password and BPQ's http and telnet ports (suggested from bpq32.cfg, read-only).
 #      BPQ's configuration is NOT modified.
 #   2) Quick start (recommended for a new station): installs BPQ (linbpq for this CPU) and
-#      pretty, and writes simple configs for BPQ (bpq32.cfg, linmail.cfg, chatconfig.cfg;
+#      pretty, and writes simple configs for BPQ (bpq32.cfg, linmail.cfg, chatconfig.cfg, STUsers.txt;
 #      confirmed first, old files backed up) assuming many defaults: mail forwarding and a chat
 #      link to one neighbor over radio port 1. Customize later directly in BPQ.
 # Run it again after `git pull` to update; your settings are kept.
