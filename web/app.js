@@ -447,9 +447,15 @@ function setTermState(ev) {
                                   : "Connect to use the node";
 }
 
-let partialLine = null;     // a prompt shown without its newline yet
+// A line shown before its newline came (a prompt, or half a line from a slow link). The next
+// text from the node replaces it: pretty sends the line again, whole (issue #21). What you
+// type leaves it as it is.
+let partialLine = null;
 function termWrite(ev) {
-  if (partialLine) { partialLine.remove(); partialLine = null; }
+  if (partialLine) {
+    if (ev.kind === "out") partialLine.remove();
+    partialLine = null;
+  }
   const line = el("div", ev.kind === "out" ? "" : ev.kind);
   if (ev.kind === "in") line.textContent = "> " + ev.text;
   else line.textContent = ev.text || "\u00a0";

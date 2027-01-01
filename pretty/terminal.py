@@ -19,7 +19,10 @@ RETURNED_RE = re.compile(r"^Returned to Node (\S+)", re.I)
 BANNER_RE = re.compile(r"Connected to (\S+?)'s Telnet Server", re.I)
 MAX_LINE = 250
 MIN_SEND_GAP = 0.3
-PARTIAL_FLUSH = 0.6       # show a prompt that has no newline after this many quiet seconds
+# A line with no newline yet is shown after this many quiet seconds: a prompt, or half a line
+# from a slow link. pretty keeps it, and when the rest arrives the browser replaces it with the
+# whole line (issue #21: over RF a line often comes in two frames seconds apart).
+PARTIAL_FLUSH = 0.6
 
 
 class TerminalService:
@@ -35,6 +38,7 @@ class TerminalService:
         self._task: asyncio.Task | None = None
         self._last_send = 0.0
         self._lock = asyncio.Lock()
+        self._buf = ""                  # the start of a line whose newline hasn't come yet
 
     def snapshot(self) -> dict:
         return {"state": self.state, "at_node": self.at_node, "where": self.where,
@@ -74,6 +78,7 @@ class TerminalService:
         text = text.replace("\r", " ").replace("\n", " ")[:MAX_LINE].rstrip()
         if self.state != "connected" or not self._tn:
             return "Not connected. Press Connect first."
+        self._buf = ""                  # a prompt on screen stays as it is; the reply is new text
         self.hub.event("in", text=text)
         async with self._lock:
             gap = self._last_send + MIN_SEND_GAP - time.monotonic()
@@ -107,22 +112,25 @@ class TerminalService:
             self._set_state("disconnected")
 
     async def _read(self, tn: BPQTelnet) -> None:
-        buf = ""
+        self._buf = ""
+        shown = False                    # self._buf is on screen as a partial line
         while True:
             try:
-                data = await asyncio.wait_for(tn._recv(), PARTIAL_FLUSH if buf else None)
+                wait = PARTIAL_FLUSH if self._buf and not shown else None
+                data = await asyncio.wait_for(tn._recv(), wait)
             except asyncio.TimeoutError:
-                self._line(buf, partial=True)        # a prompt with no newline
-                buf = ""
+                self._line(self._buf, partial=True)   # kept: the rest may still come
+                shown = True
                 continue
             if not data:
-                if buf:
-                    self._line(buf)
+                if self._buf:
+                    self._line(self._buf)
                 return
-            buf += BPQTelnet._clean(data)
-            *done, buf = buf.split("\n")
+            self._buf += BPQTelnet._clean(data)
+            *done, self._buf = self._buf.split("\n")
             for line in done:
                 self._line(line)
+            shown = False
 
     def _line(self, line: str, partial: bool = False) -> None:
         self._track(line)
