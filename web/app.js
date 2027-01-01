@@ -579,6 +579,9 @@ $("pinfo").addEventListener("click", showStationInfo);
 // ---- monitor ----------------------------------------------------------------------------
 // Every frame BPQ sends or hears on its radio ports, from BPQ's own monitor (read only).
 let monSource = null, monState = "stopped", monAtBottom = true;
+// The screen keeps what pretty keeps (issue #23): the last keep_seconds of frames, counted from
+// the newest, or keep_lines lines if that's more, never over max_lines. pretty sends the numbers.
+let monKeep = { lines: MAX_SCREEN_LINES, seconds: 30 * 60, max: 20000 };
 const monScreen = $("mon-screen");
 monScreen.addEventListener("scroll", () => {
   monAtBottom = monScreen.scrollHeight - monScreen.scrollTop - monScreen.clientHeight < 40;
@@ -587,6 +590,8 @@ const MON_TEXT = { stopped: "Stopped", starting: "Starting…", running: "Monito
                    reconnecting: "Reconnecting…" };
 function setMonState(ev) {
   monState = ev.state;
+  if (ev.keep_lines) monKeep = { lines: ev.keep_lines, seconds: ev.keep_seconds ?? monKeep.seconds,
+                                 max: ev.max_lines || monKeep.max };
   const pill = $("mon-state");
   pill.textContent = MON_TEXT[ev.state] || ev.state;
   pill.className = "pill" + (ev.state === "running" ? " joined"
@@ -598,13 +603,21 @@ function setMonState(ev) {
   if (ev.state === "stopped") $("mon-ports").textContent = "";
 }
 function monWrite(ev) {
-  const add = (cls, text) => { const d = el("div", cls, text || "\u00a0"); monScreen.append(d); };
+  const add = (cls, text) => {
+    const d = el("div", cls, text || "\u00a0");
+    d.dataset.t = ev.t || Date.now() / 1000;
+    monScreen.append(d);
+  };
   if (ev.kind === "frame") {
     const tx = ev.dir === "T";
     add(tx ? "tx" : "", `${ev.time} ${tx ? "TX" : "RX"} ${ev.head}`);
     for (const line of ev.info || []) add("info" + (tx ? " tx" : ""), line);
   } else add("note", ev.text);
-  while (monScreen.childElementCount > MAX_SCREEN_LINES) monScreen.firstChild.remove();
+  const newest = Number(monScreen.lastChild.dataset.t);
+  while (monScreen.childElementCount > monKeep.lines &&
+         (monScreen.childElementCount > monKeep.max ||
+          newest - Number(monScreen.firstChild.dataset.t) > monKeep.seconds))
+    monScreen.firstChild.remove();
   if (monAtBottom) monScreen.scrollTop = monScreen.scrollHeight;
 }
 function monConnect() {

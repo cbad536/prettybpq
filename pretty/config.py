@@ -24,6 +24,7 @@ class Config:
     bbs_command: str = "BBS"           # node command that enters the BBS
     listen_host: str = "0.0.0.0"       # where pretty's web UI listens
     listen_port: int = 8090
+    monitor_minutes: int = 30          # Monitor keeps this many minutes (at least 300 lines)
     dir: Path = field(default=DEFAULT_DIR)
 
     @property

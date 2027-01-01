@@ -26,7 +26,10 @@ MONITOR_CONTROL = b"\\\\\\\\7fffffffffffffff 81 1 1 0 0 1 1\r"
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 HEADER_RE = re.compile(r"^(\d\d:\d\d:\d\d)([TR]) (.*)$")
 MAX_BUF = 64 * 1024
+# The Monitor keeps the last cfg.monitor_minutes of frames, or the last KEEP_LINES lines if
+# that's more (issue #23), in memory only. MAX_LINES caps a very busy channel.
 KEEP_LINES = 300
+MAX_LINES = 20000
 
 
 class MonitorError(Exception):
@@ -37,7 +40,7 @@ class MonitorService:
     def __init__(self, cfg: Config, bpq_user: str, bpq_password: str):
         self.cfg = cfg
         self._user, self._password = bpq_user, bpq_password
-        self.hub = EventHub(keep=None)    # trimmed here by screen lines, see _trim
+        self.hub = EventHub(keep=None)    # trimmed here by time and lines, see _trim
         self._lines = 0
         self.state = "stopped"          # stopped | starting | running | reconnecting
         self.ports: list[dict] = []
@@ -46,7 +49,8 @@ class MonitorService:
         self._writer: asyncio.StreamWriter | None = None
 
     def snapshot(self) -> dict:
-        return {"state": self.state, "ports": self.ports}
+        return {"state": self.state, "ports": self.ports, "keep_lines": KEEP_LINES,
+                "keep_seconds": self._keep_seconds, "max_lines": MAX_LINES}
 
     def _set_state(self, state: str) -> None:
         self.state = state
@@ -57,14 +61,24 @@ class MonitorService:
     def _count(ev: dict) -> int:
         return 1 + len(ev.get("info") or []) if ev.get("kind") == "frame" else 1
 
+    @property
+    def _keep_seconds(self) -> int:
+        try:
+            return max(0, int(self.cfg.monitor_minutes)) * 60
+        except (TypeError, ValueError):
+            return 30 * 60
+
     def _event(self, kind: str, **data) -> None:
-        self.hub.event(kind, **data)
+        ev = self.hub.event(kind, **data)
+        self._lines += self._count(ev)
         self._trim()
 
     def _trim(self) -> None:
-        events = self.hub.events
-        self._lines = sum(map(self._count, events))
-        while len(events) > 1 and self._lines > KEEP_LINES:
+        """Drop the oldest frames once there are more than KEEP_LINES lines and the oldest is
+        older than the time window (counted from the newest, as the browser does too)."""
+        events, keep = self.hub.events, self._keep_seconds
+        while len(events) > 1 and self._lines > KEEP_LINES and (
+                self._lines > MAX_LINES or events[-1]["t"] - events[0]["t"] > keep):
             self._lines -= self._count(events.popleft())
 
     # ---- user actions -------------------------------------------------------------------
