@@ -34,7 +34,17 @@
       <option value="dark">Dark</option>
       <option value="pink">Pink</option>
     </select>
-    <button id="sound" class="link" title="Sound for new chat messages and new mail to you">🔔 Sound</button>
+    <span class="sound-wrap">
+      <button id="sound" class="link" title="Alert sounds for chat, mail and bulletins"
+              aria-expanded="false" aria-controls="sound-pop">🔔 Sounds ▾</button>
+      <div id="sound-pop" class="sound-pop" hidden>
+        <label>Chat <select id="snd-chat" aria-label="Chat sound"></select></label>
+        <label>Personal mail to me <select id="snd-mail" aria-label="Personal mail sound"></select></label>
+        <label>Bulletins <select id="snd-bull" aria-label="Bulletin sound"></select></label>
+        <p class="hint">Chat: when someone starts a conversation after 5 quiet minutes, and every
+          message sent to you alone. Picking a sound plays it.</p>
+      </div>
+    </span>
     <button id="logout" class="link">Log out</button>
   </header>
 

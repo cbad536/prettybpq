@@ -48,11 +48,31 @@ $("login-form").addEventListener("submit", async (e) => {
 $("logout").addEventListener("click", async () => { await api("/api/logout", {}); showLogin(); });
 
 // ---- sounds -----------------------------------------------------------------------------
-// A short tone when someone else breaks a quiet chat, a two-note chime for new mail to me.
+// Five alert sounds, subtle to attention-grabbing, each under a second (issue #22), chosen
+// separately for chat, personal mail to me and bulletins, and remembered per browser.
 // Generated with Web Audio, so there are no sound files. Browsers only allow sound once the
 // user has clicked or typed on the page, so the first event after a fresh load may be silent.
-let soundOn = true, audioCtx = null;
-try { soundOn = localStorage.getItem("pretty.sound") !== "off"; } catch {}
+const SOUNDS = {                             // notes: [Hz, start s, length s, wave, peak]
+  soft:  { name: "Soft beep", notes: [[880, 0, 0.15, "sine", 0.25]] },
+  chime: { name: "Chime", notes: [[660, 0, 0.18, "sine", 0.25], [990, 0.2, 0.35, "sine", 0.25]] },
+  bell:  { name: "Bell", notes: [[1046, 0, 0.9, "sine", 0.3], [2092, 0, 0.5, "sine", 0.1],
+                                 [2887, 0, 0.3, "sine", 0.06]] },
+  trio:  { name: "Rising trio", notes: [[523, 0, 0.22, "triangle", 0.35],
+                                        [659, 0.13, 0.22, "triangle", 0.35],
+                                        [784, 0.26, 0.45, "triangle", 0.35]] },
+  alert: { name: "Alert", notes: [[880, 0, 0.16, "square", 0.12], [1175, 0.2, 0.16, "square", 0.12],
+                                  [880, 0.4, 0.16, "square", 0.12], [1175, 0.6, 0.3, "square", 0.12]] },
+};
+const SOUND_FOR = { chat: "soft", mail: "chime", bull: "off" };   // defaults: as before
+try {
+  const oldMute = localStorage.getItem("pretty.sound") === "off";  // the old on/off button
+  for (const k of Object.keys(SOUND_FOR)) {
+    const v = localStorage.getItem("pretty.sound." + k);
+    if (v === "off" || SOUNDS[v]) SOUND_FOR[k] = v;
+    else if (oldMute) SOUND_FOR[k] = "off";
+  }
+} catch {}
+let audioCtx = null;
 function audio() {
   if (!audioCtx) {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -64,17 +84,16 @@ function audio() {
 for (const t of ["pointerdown", "keydown"])
   document.addEventListener(t, () => { const c = audio(); if (c && c.state === "suspended") c.resume(); });
 
-function beep(notes) {                       // notes: [frequency Hz, start s, length s]
-  if (!soundOn) return;
+function beep(notes) {
   const ctx = audio();
   if (!ctx) return;
   const play = () => {
     const t0 = ctx.currentTime;
-    for (const [f, at, len] of notes) {
+    for (const [f, at, len, wave, peak] of notes) {
       const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = "sine"; o.frequency.value = f;
+      o.type = wave; o.frequency.value = f;
       g.gain.setValueAtTime(0.0001, t0 + at);
-      g.gain.exponentialRampToValueAtTime(0.25, t0 + at + 0.02);
+      g.gain.exponentialRampToValueAtTime(peak, t0 + at + 0.02);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
       o.connect(g); g.connect(ctx.destination);
       o.start(t0 + at); o.stop(t0 + at + len + 0.05);
@@ -82,18 +101,38 @@ function beep(notes) {                       // notes: [frequency Hz, start s, l
   };
   if (ctx.state === "running") play(); else ctx.resume().then(play).catch(() => {});
 }
-const chatSound = () => beep([[880, 0, 0.15]]);
-const mailSound = () => beep([[660, 0, 0.18], [990, 0.2, 0.35]]);
+function playSound(name) { if (SOUNDS[name]) beep(SOUNDS[name].notes); }
+const chatSound = () => playSound(SOUND_FOR.chat);
+const mailSound = () => playSound(SOUND_FOR.mail);
+const bullSound = () => playSound(SOUND_FOR.bull);
 
 function showSound() {
-  $("sound").textContent = soundOn ? "🔔 Sound" : "🔕 Muted";
-  $("sound").setAttribute("aria-pressed", String(soundOn));
+  const all = Object.values(SOUND_FOR).every(v => v === "off");
+  $("sound").textContent = all ? "🔕 Muted ▾" : "🔔 Sounds ▾";
 }
-$("sound").addEventListener("click", () => {
-  soundOn = !soundOn;
-  try { localStorage.setItem("pretty.sound", soundOn ? "on" : "off"); } catch {}
-  showSound();
-  if (soundOn) mailSound();                  // a sample, so you know it works
+for (const k of Object.keys(SOUND_FOR)) {
+  const sel = $("snd-" + k);
+  for (const [v, s] of [...Object.entries(SOUNDS), ["off", { name: "Off" }]])
+    sel.append(Object.assign(el("option", "", s.name), { value: v }));
+  sel.value = SOUND_FOR[k];
+  sel.addEventListener("change", () => {
+    SOUND_FOR[k] = sel.value;
+    try { localStorage.setItem("pretty.sound." + k, sel.value); } catch {}
+    showSound();
+    playSound(sel.value);                    // so you hear what you picked
+    if (k === "bull" && sel.value !== "off") { forgetBulls(); checkMail(); }  // watch from now
+  });
+}
+function setSoundPop(open) {
+  $("sound-pop").hidden = !open;
+  $("sound").setAttribute("aria-expanded", String(open));
+}
+$("sound").addEventListener("click", () => setSoundPop($("sound-pop").hidden));
+document.addEventListener("click", (e) => {
+  if (!$("sound-pop").hidden && !e.target.closest(".sound-wrap")) setSoundPop(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("sound-pop").hidden) { setSoundPop(false); $("sound").focus(); }
 });
 showSound();
 
@@ -104,14 +143,37 @@ showSound();
 // browser, so a reload, a second tab or a later check doesn't chime for it again, and
 // several arriving together get one chime.
 const MAIL_CHECK_MS = 60 * 1000;
-let mailTimer = null, mailChecking = false, mailHeardMem = 0;
-function mailHeard(num) {                    // read (no argument) or raise the high-water mark
+// Bulletins are watched the same way, with their own mark, only while their sound is on.
+let mailTimer = null, mailChecking = false;
+const heardMem = { mail: 0, bull: 0 };
+function heardMark(which, num) {             // read (no number) or raise the high-water mark
+  const key = which === "mail" ? "pretty.mailHeard" : "pretty.bullHeard";
   try {
-    if (num === undefined) return Math.max(mailHeardMem, Number(localStorage.getItem("pretty.mailHeard")) || 0);
-    localStorage.setItem("pretty.mailHeard", String(num));
+    if (num === undefined) return Math.max(heardMem[which], Number(localStorage.getItem(key)) || 0);
+    localStorage.setItem(key, String(num));
   } catch {}
-  mailHeardMem = Math.max(mailHeardMem, num || 0);
-  return mailHeardMem;
+  heardMem[which] = Math.max(heardMem[which], num || 0);
+  return heardMem[which];
+}
+const mailHeard = (num) => heardMark("mail", num);
+function forgetBulls() {                     // bulletin sound switched on: start from now
+  heardMem.bull = 0;
+  try { localStorage.removeItem("pretty.bullHeard"); } catch {}
+}
+async function checkBulls() {
+  let res;
+  try { res = await api("/api/bbs/list?view=bulls"); } catch { return; }
+  if (res.status !== 200 || !Array.isArray(res.data.messages)) return;
+  const newest = Math.max(0, ...res.data.messages.filter(m => m.status !== "K")
+                                                 .map(m => Number(m.num) || 0));
+  const heard = heardMark("bull");
+  if (newest > heard) {
+    heardMark("bull", newest);
+    if (heard) {                             // first check: just note where we are
+      bullSound();
+      if (!$("bbs").hidden) bbsLoad(true);
+    }
+  }
 }
 async function checkMail() {
   if (mailChecking) return;                  // one check at a time, or both would chime
@@ -135,6 +197,7 @@ async function checkMail() {
         if (!$("bbs").hidden) bbsLoad(true);
       }
     }
+    if (SOUND_FOR.bull !== "off") await checkBulls();
   } finally { mailChecking = false; }
 }
 function startMailCheck() {
