@@ -75,6 +75,21 @@ def ask_text(prompt, what, bad=",^|\"\\", default=None):
             return t
 
 
+GRID_RE = re.compile(r"^[A-R]{2}[0-9]{2}(?:[A-X]{2})?$", re.I)
+
+
+def ask_grid():
+    """The station's grid square (Maidenhead, 4 or 6 characters) for bpq32.cfg LOCATOR, which
+    puts the node on the BPQ node map. Enter skips it (LOCATOR=NONE)."""
+    while True:
+        g = ask("Your grid square (e.g. FN31 or FN31pr; Enter to skip)").replace(" ", "")
+        if not g:
+            return ""
+        if GRID_RE.match(g):
+            return g[:4].upper() + g[4:].lower()
+        print("A grid square is 2 letters, 2 digits and optionally 2 more letters, e.g. FN31pr.")
+
+
 def ask_neighbor(mycall):
     while True:
         n = ask(f"Your neighbor's callsign, the station you forward mail to "
@@ -142,7 +157,7 @@ MINQUAL=100                     ; add nodes of quality 100+ (SIMPLE's default dr
 NODECALL={call}-2
 NODEALIAS={alias('', call)}
 L4WINDOW=7                      ; NET/ROM (level 4) window: frames in flight per circuit
-LOCATOR=NONE                    ; set your grid square to appear on the BPQ node map
+LOCATOR={s['locator'] or 'NONE'}{' ' * max(1, 24 - len('LOCATOR=' + (s['locator'] or 'NONE')))}; your grid square, for the BPQ node map
 BBS=1
 NODE=1
 LINMAIL                         ; run the BBS
@@ -380,6 +395,7 @@ plus pretty's own settings. We'll confirm before writing the config files.
     s["call"] = ask_callsign()
     s["name"] = ask_text("Your first name", "name")
     s["qth"] = ask_text("Your location (QTH, e.g. Springfield)", "location", bad="^|\"\\")
+    s["locator"] = ask_grid()
     print(f"\nBPQ requires a password for messages and the sysop login ({s['call'].lower()}).")
     print("prettybpq requires a password to log in to its web interface.")
     print("They may be the same.")
@@ -398,6 +414,7 @@ plus pretty's own settings. We'll confirm before writing the config files.
     rows = [("Callsign", s["call"]),
             ("Name", s["name"]),
             ("Location", s["qth"]),
+            ("Grid square", s["locator"] or "(none; LOCATOR=NONE)"),
             ("BPQ password", "(set)"),
             ("pretty password", "(set)"),
             ("Neighbor", f"{nb}, reached with C 1 {nb}-{s['neighbor_ssid']} then {s['neighbor_bbs_cmd']}"),

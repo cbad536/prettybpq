@@ -19,7 +19,7 @@ paths, partners, services) are in CLAUDE.local.md, which is gitignored: keep the
   BPQ password, pretty password, http and telnet ports (suggested from bpq32.cfg, read-only); BPQ
   config NOT modified. 2) Quick start (recommended for a new station): installs BPQ (linbpq for the
   CPU, linbpq service) + pretty and writes simple configs (pretty/quickstart.py): callsign, name,
-  location, passwords, neighbor call (no SSID = -2) and its BBS command, TNC; all mail forwarded to
+  location, grid square (LOCATOR), passwords, neighbor call (no SSID = -2) and its BBS command, TNC; all mail forwarded to
   the neighbor, chat linked to NEIGHBOR-9.
   Test it only in scratch folders with other ports (BPQ_DIR, BPQ_PORTS, RADIO_DEVICE=a fake path,
   PRETTYBPQ_HOME); never with a real TNC or a live node's dir/service.

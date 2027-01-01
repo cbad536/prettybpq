@@ -154,8 +154,8 @@ echo
 echo "prettybpq installer"
 echo
 echo "  1) BPQ is already configured and operating: add pretty."
-echo "     pretty asks the five things it needs to interact with BPQ: your callsign, the BPQ"
-echo "     password, a password for pretty's web page, and BPQ's http (web) and telnet ports."
+echo "     pretty reads your callsign, BPQ login and ports from bpq32.cfg, shows them, and"
+echo "     asks only for a password for pretty's web page (anything missing is asked for)."
 echo "     Does NOT modify BPQ config."
 if [ -n "$FOUND" ]; then echo "     (found $FOUND)"; fi
 echo

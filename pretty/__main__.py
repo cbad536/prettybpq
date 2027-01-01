@@ -44,9 +44,25 @@ def setup(cfg, secrets_, bpq_hint=None, use_found=False):
     print("BPQ is already configured and operating: this adds pretty.")
     print("BPQ's configuration will NOT be modified.\n")
     info = find_bpq(bpq_hint)
-    print("Pretty requires the callsign, bpq password, pretty password, http port, and telnet "
-          "port\nin order to interact with BPQ.\n")
-    quiet = use_found and info is not None and info.callsign and info.password is not None
+    found = bool(info and info.callsign and info.password is not None
+                 and info.http_port and info.telnet_port)
+    quiet = use_found and found
+    if found and not quiet:
+        # Everything pretty needs is in bpq32.cfg (issue #18): show it, one per line, and ask
+        # only for pretty's own password if it's right.
+        print(f"""Found in bpq32.cfg:
+  Callsign:        {info.callsign}
+  BPQ login:       {info.user} (password found, not shown)
+  BPQ http port:   {info.http_port}
+  BPQ telnet port: {info.telnet_port}
+  BPQ FBB port:    {info.fbb_port or '(none: the Monitor tab needs FBBPORT)'}
+  Chat / BBS:      {info.chat_command or 'CHAT'} / {info.bbs_command or 'BBS'}
+""")
+        quiet = ask("Use these? (Y/n)", "y").lower().startswith("y")
+        print()
+    if not quiet:
+        print("Pretty requires the callsign, bpq password, pretty password, http port, and "
+              "telnet port\nin order to interact with BPQ.\n")
 
     call = (info.callsign if info and info.callsign else cfg.callsign) or ""
     while not quiet:
